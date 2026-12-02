@@ -22,7 +22,6 @@ Status: resolved
   lib/           # 조절기 폴더 (고정 코드 사본 포함, 이것만 올림)
   config.json    # 설정 JSON
   명세.md
-  리뷰.md
 ```
 
 - 설정 JSON의 원본은 `config.json` 하나다.
@@ -52,3 +51,5 @@ OBJ 파일 이름을 영문 소문자·숫자·하이픈으로 바꿔 제안한�
 - [확장 변형의 입출력 약속](17-extension-contract.md): 프로젝트 루트에 `ext/`(확장 파일 원본)와 `cases/`(사례 기록)가 추가된다.
 
 - [구현 명세 체크리스트 형식](12-spec-checklist.md): `spec.md`가 `config.json` 전체의 사본(JSON 블록)을 담고 `ott-build`는 그것을 읽는다. 다르면 블록으로 `config.json`을 덮어쓴다.
+
+> **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.

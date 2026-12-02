@@ -67,3 +67,5 @@ Blocked by: 01
 - [붙이기 안내 wizard](14-embed-wizard.md): `ott-embed`를 bash 마법사에서 Node 마법사로 바꿨다(`template.sh` 복사 없음).
 
 - [사례 자료 활용 방식](15-case-usage.md) 중 사용자 결정: `ott-layout-edit`는 없앤다([레이아웃 수정 스킬의 범위](19-layout-edit.md)). 스킬 목록에 새로 늘지 않는다.
+
+> **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.

@@ -48,3 +48,5 @@ Blocked by: 11, 20
 **파급**
 - `review.md`가 사라져, 그 파일에 적던 `ott-build`의 기록(멈춘 원인, 덮어쓴 이전 값, 고친 값, `spec.md`와 `config.json`이 어긋난 항목, 화면 확인 못 함)의 새 자리를 정해야 한다. → [`ott-build`가 남기던 기록의 자리](23-build-records.md)
 - [프로젝트 폴더 규약](05-project-layout.md)의 `리뷰.md`, [구현 명세 체크리스트 형식](12-spec-checklist.md)의 `review.md`와 `(리뷰 실패: review.md 참고)`는 위 결정에 맞춰 고친다.
+
+> **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.

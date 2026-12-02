@@ -44,9 +44,15 @@ Label: wayfinder:map
 - [OBJ 파서를 오픈소스로 교체할지](issues/22-obj-parser-choice.md): 직접 짠 파서 유지 + 보강 3건(`g` 앞의 면·`\` 줄 이음·범위 밖 인덱스), `OBJLoader`는 검증 기준, 이름 없는 그룹은 파츠로 만들지 않고 알림 후 `ott-plan`이 질문
 - [코드 리뷰 단계의 검사 항목](issues/13-review-checks.md): `ott-review`는 검사하고 바로 고침(`review.md` 없음, 결과는 대화로만), 해시·슬라이더 세 점·형상·화면·확장 검사, `code-review`는 있으면 Spec 축만 씀, 고치는 곳은 `config.json`·`ext/`·`screen/`(`spec.md`·`core/`는 안 건드림), 최대 3번 반복
 - [내보내기 통로 형식](issues/10-export-channel.md): `postMessage` 하나(`ready`/`change`/`share`/`submit`, `{type, version, payload}`), payload는 `productId`·`unit`·`values`·`finish`·`size`, 시작값은 주소 `#values`로만, 보낼 곳은 `origin=` 없으면 안 보냄, 단독으로 열면 자기 창에 보냄, 통로 `version`은 약속 번호와 따로·추가만
-- [붙이기 안내 wizard](issues/14-embed-wizard.md): `ott-embed`는 Node 마법사로 사람 몫 4단계(주소·`origin`·테마·눈 확인)만, 위치는 후보 하나 확인, 로컬 HTML만 직접 고침(표시 주석, `.bak`), iframe 코드와 받는 예시까지만 씀, 주소·테마·레이아웃은 전역 `~/.ott/`, [ADR-0003](../../docs/adr/0003-global-user-defaults.md)
+
+- [붙이기 안내 wizard](issues/14-embed-wizard.md): `ott-embed`는 Node 마법사로 사람 몫 4단계(주소·`origin`·테마·눈 확인)만, 위치는 후보 하나 확인, 로컬 HTML만 직접 고침(표시 주석, `.bak`), iframe 코드와 받는 예시까지만 씀, 주소·테마·레이아웃은 전역 `~/.ott/`, [ADR-0003](../../docs/adr/0003-global-user-defaults.md)
 
 - [사례 자료 활용 방식](issues/15-case-usage.md): 기존 조절기 세 개는 사례로 안 싣고 일반 규칙만 가이드에, 사례는 `ott-review` 통과 뒤 `cases/`와 `~/.ott/cases/`에 자동 기록(새 스킬 없음), `case.md` 앞머리 다섯 항목, 쓸지는 `ott-plan`이 묻고 기본은 그대로 쓰기, `ott-layout-edit`는 `ott-plan`에 흡수
+
+- [OBJ를 결과물에 싣는 방식](issues/16-obj-delivery.md): `fetch` 안 함, `ott-build`가 파싱 결과를 `lib/model.js`(classic 스크립트)로 씀, 원문 동봉(B)은 보류하고 비교 자료 보존, 5MB 넘으면 알림, OBJ 바뀌면 `ott-setup` 경고 후 새로 시작·`ott-build`는 해시 다르면 멈춤, [ADR-0004](../../docs/adr/0004-parsed-model-file.md)
+
+- [수정 페이지의 모양과 결과 형식](issues/18-attr-edit-page.md): B안(위 3D + 아래 미정 카드 서랍, 전체는 접어 둠), 미정은 주황·사람이 정한 값은 초록, 내부값은 글로 요청, `config.json`+`lib/model.js`를 구운 `attr-edit.html`, 결과 복사는 바꾼 것만 `changes:[{path, op, value}]`
+- [`ott-build`가 남기던 기록의 자리](issues/23-build-records.md): 새 파일 없음, 한 일은 대화 보고만·남는 상태는 `spec.md` 항목 끝 `(멈춤|리뷰 실패|확인 못 함|어긋남: 이유)` 표시, `ott-review`는 `ext/`·`screen/`만 고치고 그 밖은 `ott-plan`으로 보냄
 
 ## Not yet specified
 

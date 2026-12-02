@@ -41,3 +41,5 @@ Blocked by: 12
 1. Node 버전 20 이상
 2. 헤드리스로 쓸 수 있는 브라우저 유무(없으면 알림만, 오류 아님). 설정 JSON에 저장하지 않고 `ott-review`가 매번 다시 찾는다.
 3. 기존 `core/`·`lib/`·`config.json`과의 충돌([프로젝트 폴더 규약](05-project-layout.md))
+
+> **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.

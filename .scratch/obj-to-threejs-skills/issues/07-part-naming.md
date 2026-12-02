@@ -51,3 +51,5 @@ AI가 OBJ 파일 이름으로 정해 보고한다. 첫 `ott-build` 전까지 바
 
 - [슬라이더 구성 단계의 방식](08-slider-setup.md): 바뀐 것: `ott-spec`은 `ott-plan`에서 다시 분리한다. 슬라이더 지시는 필수다. `ott-plan`은 확신하지 못하는 것을 전부 묻는다("알아서 해"는 유지). `ott-attr-edit` 뒤에는 `ott-spec`을 부르고, 구현한 뒤라면 그다음 `ott-build`를 부른다.
 - [레이아웃 수정 스킬의 범위](19-layout-edit.md): `ott-plan`은 미정이 없어도 레이아웃은 묻는다(예시 화면을 보여 줌).
+
+> **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.

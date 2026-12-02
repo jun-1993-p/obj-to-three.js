@@ -62,3 +62,5 @@ Status: resolved
 - [레이아웃 수정 스킬의 범위](19-layout-edit.md): `ott-spec`은 `ott-layout-edit`를 마친 같은 대화에서도 부른다. `spec.md`에는 레이아웃 결정도 적는다.
 
 - [구현 명세 체크리스트 형식](12-spec-checklist.md): 바뀐 것: 좌표 같은 값도 `config.json`이 아니라 `spec.md`의 JSON 블록에서 읽는다. 어긋나면 블록이 `config.json`을 덮어쓴다.
+
+> **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.

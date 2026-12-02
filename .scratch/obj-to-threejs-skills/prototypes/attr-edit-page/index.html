@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>PROTOTYPE: ott-attr-edit 수정 페이지 (버릴 코드)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,'Malgun Gothic',sans-serif;color:#222;background:#f4f4f2;height:100vh;display:flex;flex-direction:column}
+.proto{background:#fff3b0;padding:4px 10px;font-size:12px;border-bottom:1px solid #d8c96a}
+.top{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#fff;border-bottom:1px solid #ddd}
+.top b{font-size:15px}.grow{flex:1}
+button{font:inherit;border:1px solid #bbb;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer}
+button:hover{background:#eef}button.pri{background:#2563eb;color:#fff;border-color:#2563eb}button.sm{padding:1px 7px;font-size:12px}
+button.on{background:#dbe6ff;border-color:#2563eb}
+input,select{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:5px}input[type=number]{width:80px}
+.main{flex:1;min-height:0;display:flex}
+.view{position:relative;background:#e9eef5}.view canvas{width:100%;height:100%;display:block;cursor:grab}
+.view .hint{position:absolute;left:8px;bottom:6px;font-size:11px;color:#667}
+.panel{overflow:auto;padding:10px 12px;background:#fff}
+h3{margin:14px 0 6px;font-size:13px;color:#555;border-bottom:1px solid #eee;padding-bottom:3px}
+.row{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;flex-wrap:wrap}
+.row:hover,.row.sel{background:#eef3ff}
+.open{color:#d9480f;font-weight:600}.openbox{border-left:3px solid #d9480f;background:#fff4ec;margin:3px 0;padding:6px 8px;border-radius:4px}
+.user{color:#2b8a3e}.dim{color:#888;font-size:12px}.chg{background:#fff9db}
+.tag{font-size:11px;padding:0 5px;border-radius:8px;background:#eee}.tag.o{background:#ffd8bf;color:#a23c00}.tag.u{background:#d3f9d8;color:#1b6b2a}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+#bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:20px;padding:5px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 10px #0006;z-index:9}
+#bar button{background:#333;color:#fff;border-color:#555}
+#out{position:fixed;inset:8% 12%;background:#fff;border:2px solid #2563eb;border-radius:10px;padding:12px;display:none;flex-direction:column;z-index:10;box-shadow:0 8px 40px #0008}
+#out textarea{flex:1;font:12px/1.4 monospace;margin:8px 0}
+.tabs{display:flex;gap:4px;margin-bottom:8px}
+.drawer{background:#fff;border-top:1px solid #ccc;overflow:auto;padding:8px 12px}
+.card{border:1px solid #ddd;border-radius:8px;padding:8px;margin:6px 0;background:#fff}
+</style></head><body>
+<div class="proto">PROTOTYPE · 버릴 코드 · 3D는 상자(바운딩박스) 근사, OBJ는 <code>lib/model.js</code>(classic)를 같은 폴더에서 읽는 걸 흉내(sample.js) · 결과 복사만 실제로 동작</div>
+<div class="top"><b id="title"></b><span class="dim" id="src"></span><span class="grow"></span>
+<span class="dim" id="cnt"></span><button class="pri" id="copy">결과 복사 (<span id="n">0</span>)</button></div>
+<div class="main" id="main"></div>
+<div id="bar"><button id="pv">◀</button><span id="vl"></span><button id="nx">▶</button></div>
+<div id="out"><b>결과 복사 — 채팅에 붙여 넣으세요 (바꾼 것만)</b><textarea id="ta" readonly></textarea>
+<div><button class="pri" id="cp2">클립보드에 복사</button> <button id="cl">닫기</button> <span class="dim" id="cpmsg"></span></div></div>
+<script src="sample.js"></script>
+<script>
+const CASE = CASES['벽 선반 (지어낸 예시)'], C0 = CASE.config, GEO = CASE.geo;
+const C = JSON.parse(JSON.stringify(C0));           // 화면에서 보는 현재값
+const changes = [];                                  // 바뀐 것만 쌓는 목록
+const VARS = [['A','좌 3D + 우 목록'],['B','3D 위 + 아래 카드 서랍'],['C','단계 탭(파츠→슬라이더→명세)']];
+let sel = null, rot = [0.6, 0.5], zoom = 1;
+const q = new URLSearchParams(location.search); let variant = q.get('variant') || 'A';
+const groups = [...new Set(Object.values(C.parts).map(p => p.group))];
+const COL = {}; groups.forEach((g,i)=>COL[g]=['#4c8bf5','#e8590c','#2f9e44','#ae3ec9','#f08c00'][i%5]);
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const isOpen = path => C.marks[path] && C.marks[path].open;
+const isUser = path => C.marks[path] && C.marks[path].user;
+
+/* ---- 기록 ---- */
+function rec(path, op, value, answer){
+  const i = changes.findIndex(c=>c.path===path && c.op===op); const e = {path, op}; if(value!==undefined) e.value=value; if(answer) e.answer=answer;
+  if(i>=0) changes[i]=e; else changes.push(e);
+  if(C.marks[path] && C.marks[path].open){ C.marks[path] = {user:{q:C.marks[path].open, a:answer||String(value)}}; e.clearsOpen = true; }
+  refresh();
+}
+function setPart(name, key, val){ C.parts[name][key]=val; rec(`/parts/${name}/${key}`,'set',val,`${key}=${val}`); }
+function setSl(id,key,val){ C.sliders[id][key]=val; rec(`/sliders/${id}/${key}`,'set',val); }
+function addSlider(){ const id='custom'+(Object.keys(C.sliders).length+1); C.sliders[id]={label:'새 슬라이더',measure:{axis:'x',from:0,to:0},adjust:'',min:0,max:0,step:10};
+  rec(`/sliders/${id}`,'add',C.sliders[id]); }
+function delSlider(id){ delete C.sliders[id]; for(let i=changes.length-1;i>=0;i--) if(changes[i].path.startsWith(`/sliders/${id}/`)||(changes[i].path===`/sliders/${id}`&&changes[i].op==='add')) { if(changes[i].op==='add'){changes.splice(i,1);refresh();return;} changes.splice(i,1);} rec(`/sliders/${id}`,'remove'); }
+function freeText(){ const t=$('#free').value.trim(); if(!t) return; rec('/free/'+(changes.filter(c=>c.path.startsWith('/free/')).length+1),'request',t); $('#free').value=''; }
+
+/* ---- 3D(상자 근사, 캔버스) ---- */
+function drawView(cv){
+  const r=cv.getBoundingClientRect(),d=devicePixelRatio||1; cv.width=r.width*d; cv.height=r.height*d;
+  const g=cv.getContext('2d'); g.scale(d,d); g.clearRect(0,0,r.width,r.height);
+  const [ry,rx]=rot, cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
+  const P=(x,y,z)=>{ let a=x*cy-y*sy,b=x*sy+y*cy; let c=z-30; let bb=b*cx-c*sx, cc=b*sx+c*cx; return [a,-cc,bb]; };
+  const sc=Math.min(r.width/110,r.height/90)*zoom, ox=r.width/2, oy=r.height/2;
+  const faces=[];
+  for(const [n,p] of Object.entries(C.parts)){
+    const [a,b]=p.box, V=i=>[i&1?b[0]:a[0],i&2?b[1]:a[1],i&4?b[2]:a[2]].map((v,k)=>v);
+    const F=[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]];
+    F.forEach((f,fi)=>{ const pts=f.map(i=>P(...V(i))); faces.push({n,pts,z:pts.reduce((s,q)=>s+q[2],0)/4,fi}); });
+  }
+  faces.sort((a,b)=>b.z-a.z);
+  for(const f of faces){
+    const p=C.parts[f.n]; const base=COL[p.group]; const open=isOpen(`/parts/${f.n}/role`);
+    g.beginPath(); f.pts.forEach((q,i)=>{const X=ox+q[0]*sc,Y=oy+q[1]*sc; i?g.lineTo(X,Y):g.moveTo(X,Y)}); g.closePath();
+    g.globalAlpha = (sel&&sel!==f.n)?0.35:0.92; g.fillStyle=base; g.fill(); g.globalAlpha=1;
+    g.fillStyle=`rgba(0,0,0,${0.08+f.fi*0.06})`; g.fill();
+    g.lineWidth=sel===f.n?3:1; g.strokeStyle=sel===f.n?'#000':(open?'#d9480f':'#fff'); g.stroke();
+  }
+  // 이름표
+  g.font='12px sans-serif';
+  for(const [n,p] of Object.entries(C.parts)){ const c=P(...p.box[0].map((v,i)=>(v+p.box[1][i])/2)); const X=ox+c[0]*sc,Y=oy+c[1]*sc;
+    const open=isOpen(`/parts/${n}/role`); const t=p.role; const w=g.measureText(t).width+8;
+    g.fillStyle=open?'#fff4ec':'#fff'; g.fillRect(X-w/2,Y-8,w,16); g.fillStyle=open?'#d9480f':'#222'; g.textAlign='center'; g.fillText(t,X,Y+4); }
+  // 선택 파츠의 치수선(미정 카드용)
+  if(sel){ const p=C.parts[sel], [a,b]=p.box; const A=P(a[0],a[1],b[2]),B=P(b[0],a[1],b[2]);
+    g.strokeStyle='#d9480f'; g.setLineDash([4,3]); g.beginPath(); g.moveTo(ox+A[0]*sc,oy+A[1]*sc-14); g.lineTo(ox+B[0]*sc,oy+B[1]*sc-14); g.stroke(); g.setLineDash([]);
+    g.fillStyle='#d9480f'; g.textAlign='center'; g.fillText(((b[0]-a[0])*10).toFixed(0)+'mm',(ox+(A[0]+B[0])/2*sc),oy+(A[1]+B[1])/2*sc-18); }
+  cv._hit=(mx,my)=>{ for(let i=faces.length-1;i>=0;i--){ const f=faces[i]; let ins=false; const pts=f.pts.map(q=>[ox+q[0]*sc,oy+q[1]*sc]);
+      for(let a=0,b=pts.length-1;a<pts.length;b=a++){ const [xi,yi]=pts[a],[xj,yj]=pts[b]; if(((yi>my)!==(yj>my))&&(mx<(xj-xi)*(my-yi)/(yj-yi)+xi)) ins=!ins; } if(ins) return f.n; } return null; };
+}
+function wireView(cv){
+  let drag=null,moved=false;
+  cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];moved=false;cv.setPointerCapture(e.pointerId)};
+  cv.onpointermove=e=>{ if(!drag)return; const dx=e.clientX-drag[0],dy=e.clientY-drag[1]; if(Math.abs(dx)+Math.abs(dy)>3)moved=true; rot=[rot[0]+dx*0.01,Math.max(-1.4,Math.min(1.4,rot[1]+dy*0.01))]; drag=[e.clientX,e.clientY]; drawView(cv); };
+  cv.onpointerup=e=>{ if(!moved){ const r=cv.getBoundingClientRect(); const n=cv._hit(e.clientX-r.left,e.clientY-r.top); sel=(n===sel)?null:n; refresh(); } drag=null; };
+  cv.onwheel=e=>{e.preventDefault(); zoom=Math.max(.4,Math.min(3,zoom*(e.deltaY<0?1.1:.9))); drawView(cv)};
+}
+
+/* ---- 항목 조각 ---- */
+function partRow(n){
+  const p=C.parts[n], path=`/parts/${n}/role`, m=C.marks[path], o=isOpen(path);
+  const chg=changes.some(c=>c.path.startsWith(`/parts/${n}/`));
+  let h=`<div class="${o?'openbox':'row'} ${sel===n?'sel':''} ${chg?'chg':''}" data-part="${esc(n)}">`;
+  h+=`<span class="sw" style="background:${COL[p.group]}"></span><b class="${o?'open':isUser(path)?'user':''}">${esc(p.role)}</b><span class="dim">${esc(n)} · 묶음 ${esc(p.group)}</span>`;
+  if(o){ h+=`<span class="tag o">미정</span><div class="dim" style="width:100%">${esc(m.open)}</div><div style="width:100%">`;
+    (m.options||[]).forEach(op=>h+=`<button class="sm" data-pick="${esc(n)}|${esc(op)}">${esc(op)}</button> `);
+    h+=`<input placeholder="직접 입력" size="10" data-own="${esc(n)}"><button class="sm" data-keep="${esc(n)}">그대로 둬</button></div>`; }
+  else { h+=`<span class="grow"></span>`+(isUser(path)?`<span class="tag u">내가 정함</span>`:'')+`<button class="sm" data-edit="${esc(n)}">이름 고치기</button>`; }
+  return h+'</div>';
+}
+function sliderRow(id){
+  const s=C.sliders[id], chg=changes.some(c=>c.path.startsWith(`/sliders/${id}`));
+  const op=isOpen(`/sliders/${id}/max`), ch=s.choices?`<span class="dim">고를 값 ${s.choices.join('/')}</span>`:'';
+  let h=`<div class="row ${chg?'chg':''}"><b>${esc(s.label)}</b> <span class="dim">${esc(id)} · ${esc(s.adjust||'(구간 미정)')}</span>`;
+  h+=` 범위 <input type="number" value="${s.min??''}" data-sl="${id}|min"> ~ <input type="number" value="${s.max??''}" data-sl="${id}|max"> mm 간격 <input type="number" value="${s.step}" style="width:50px" data-sl="${id}|step">${ch}`;
+  if(op) h+=` <span class="tag o">미정</span> <span class="open">${esc(C.marks[`/sliders/${id}/max`].open)}</span> <button class="sm" data-keepsl="${id}">그대로 둬</button>`;
+  h+=` <span class="grow"></span><button class="sm" data-del="${id}">삭제</button></div>`; return h;
+}
+function specRows(){ const L=[];
+  for(const [k,b] of Object.entries(C.bands)) L.push(`구간 <b>${esc(b.label)}</b> (${b.axis}축 ${b.range.join('~')}) 같이 늘어남: ${esc(b.grow)}`);
+  for(const [k,f] of Object.entries(C.follows)) L.push(`따라 바뀌는 치수 <b>${esc(f.label)}</b> ← ${f.with.join(', ')} (하한 ${f.min})`);
+  for(const r of C.rules) L.push(`부착 <b>${esc(r.part)}</b>는 ${esc(r.of)} 안쪽 유지 (${r.axis})`);
+  for(const e of C.extensions) L.push(`확장 변형 <b>${esc(e.file)}</b> → ${e.parts.join(', ')}`);
+  return L.map(t=>`<div class="row"><span class="dim">내부값</span>${t}<span class="grow"></span><button class="sm" data-req="${esc(t.replace(/<[^>]+>/g,''))}">고쳐 달라고 쓰기</button></div>`).join(''); }
+const freeBox=`<div class="row"><input id="free" placeholder="자유 입력: 예) 선반을 하나 더, 폭 상한을 1600으로" size="38"><button class="sm" id="freeBtn">요청 추가</button></div>`
+ +`<div class="dim" style="padding:0 6px">${'요청은 결과에 글 그대로 담겨요. AI가 설정으로 옮겨요.'}</div>`;
+function listAll(){ let h='<h3>파츠 (3D에서 클릭해도 돼요)</h3>'+Object.keys(C.parts).map(partRow).join('')
+  +'<h3>슬라이더</h3>'+Object.keys(C.sliders).map(sliderRow).join('')+`<div class="row"><button class="sm" id="addSl">+ 슬라이더 추가</button></div>`
+  +'<h3>구현 명세 (내부값은 글로 요청)</h3>'+specRows()
+  +`<h3>확인할 동작 <span class="dim">(리뷰가 판정)</span></h3><div class="row dim">· 폭 슬라이더를 최소/원본/최대로 놓았을 때 선반이 옆판 안에 있다<br>· 옆판 두께 20→36에서 손잡이가 선반 안쪽에 남는다</div>`
+  +'<h3>그 밖에</h3>'+freeBox; return h; }
+
+/* ---- 변형 ---- */
+function render(){
+  const m=$('#main'); $('#vl').textContent=variant+' · '+VARS.find(v=>v[0]===variant)[1];
+  $('#title').textContent=C.product.name+' — 수정'; $('#src').textContent='config.json + lib/model.js 에서 생성된 페이지 (이 파일 하나, 더블클릭)';
+  if(variant==='A'){ m.style.flexDirection='row'; m.innerHTML=`<div class="view" style="flex:1.2"><canvas></canvas><div class="hint">드래그 회전 · 휠 확대 · 파츠 클릭 강조</div></div><div class="panel" style="flex:1;max-width:560px">${listAll()}</div>`; }
+  if(variant==='B'){ m.style.flexDirection='column'; const open=Object.keys(C.parts).filter(n=>isOpen(`/parts/${n}/role`));
+    m.innerHTML=`<div class="view" style="flex:1"><canvas></canvas><div class="hint">미정 파츠는 주황 테두리 · 클릭하면 아래 카드로 이동</div></div>
+    <div class="drawer" style="height:42%"><div class="tabs"><span class="tag o">미정 ${open.length}</span> <span class="dim">카드를 넘겨 가며 답하고, 전부 보려면 ↓</span></div>
+    ${open.length?open.map(partRow).join(''):'<div class="dim">미정이 없어요.</div>'}<details><summary>전체 항목 펼치기</summary>${listAll()}</details></div>`; }
+  if(variant==='C'){ m.style.flexDirection='row'; const t=window._tab||'parts';
+    const body=t==='parts'?Object.keys(C.parts).map(partRow).join(''):t==='sl'?Object.keys(C.sliders).map(sliderRow).join('')+`<div class="row"><button class="sm" id="addSl">+ 슬라이더 추가</button></div>`:specRows()+freeBox;
+    m.innerHTML=`<div class="view" style="width:38%"><canvas></canvas></div><div class="panel" style="flex:1"><div class="tabs">${[['parts','① 파츠'],['sl','② 슬라이더'],['spec','③ 구현 명세']].map(([k,l])=>`<button class="${t===k?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}</div>`; }
+  const cv=$('canvas'); wireView(cv); drawView(cv); wire();
+}
+function wire(){
+  document.querySelectorAll('[data-part]').forEach(e=>e.onclick=ev=>{ if(ev.target.closest('button,input'))return; sel=sel===e.dataset.part?null:e.dataset.part; refresh(); });
+  document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{const [n,v]=b.dataset.pick.split('|'); setPart(n,'role',v);});
+  document.querySelectorAll('[data-own]').forEach(i=>i.onkeydown=e=>{ if(e.key==='Enter'&&i.value.trim()) setPart(i.dataset.own,'role',i.value.trim()); });
+  document.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{const n=b.dataset.keep; rec(`/parts/${n}/role`,'confirm',C.parts[n].role,'그대로 둬');});
+  document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const n=b.dataset.edit; const v=prompt('새 이름', C.parts[n].role); if(v) setPart(n,'role',v);});
+  document.querySelectorAll('[data-sl]').forEach(i=>i.onchange=()=>{const [id,k]=i.dataset.sl.split('|'); setSl(id,k,+i.value);});
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delSlider(b.dataset.del));
+  document.querySelectorAll('[data-keepsl]').forEach(b=>b.onclick=()=>rec(`/sliders/${b.dataset.keepsl}/max`,'confirm',C.sliders[b.dataset.keepsl].max,'그대로 둬'));
+  document.querySelectorAll('[data-req]').forEach(b=>b.onclick=()=>{const t=prompt('어떻게 고칠까요? (글로 요청)', b.dataset.req+' → '); if(t) rec('/free/'+(changes.length+1),'request',t);});
+  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{window._tab=b.dataset.tab; render();});
+  const a=$('#addSl'); if(a) a.onclick=addSlider; const f=$('#freeBtn'); if(f) f.onclick=freeText;
+}
+function refresh(){ render(); $('#n').textContent=changes.length; }
+
+/* ---- 결과 복사 ---- */
+function result(){ return JSON.stringify({ott:'attr-edit',format:1,product:C.product.id,base:'config 해시(생성 때 박음): 7f3a…',changes},null,2)
+  +'\n\n※ 바꾼 것만. op: set(값 바꿈) · confirm(미정을 그대로 둠) · add/remove(슬라이더) · request(글로 요청; AI가 설정으로 옮김). 미정을 답한 경로만 marks에서 open→user로 바뀜.'; }
+$('#copy').onclick=()=>{ $('#ta').value=result(); $('#out').style.display='flex'; };
+$('#cl').onclick=()=>$('#out').style.display='none';
+$('#cp2').onclick=()=>{ $('#ta').select(); try{document.execCommand('copy');$('#cpmsg').textContent='복사했어요';}catch(e){$('#cpmsg').textContent='직접 선택해 복사해 주세요';} };
+function go(d){ const ks=VARS.map(v=>v[0]); variant=ks[(ks.indexOf(variant)+d+ks.length)%ks.length]; const u=new URL(location); u.searchParams.set('variant',variant); history.replaceState(null,'',u); refresh(); }
+$('#pv').onclick=()=>go(-1); $('#nx').onclick=()=>go(1);
+addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return; if(e.key==='ArrowLeft')go(-1); if(e.key==='ArrowRight')go(1); });
+addEventListener('resize',()=>drawView($('canvas')));
+refresh();
+</script></body></html>

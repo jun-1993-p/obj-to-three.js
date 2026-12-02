@@ -21,8 +21,14 @@ Status: resolved
   core/          # 고정 코드 (ott-setup이 설치)
   lib/           # 조절기 폴더 (고정 코드 사본 포함, 이것만 올림)
   config.json    # 설정 JSON
-  명세.md
+  spec.md        # 구현 명세
+  screen/        # 화면 파일 (20번)
+  ext/           # 확장 변형·확장 검사 (17번)
+  cases/         # 사례 기록 (17번)
+  core.bak/      # 옛 고정 코드 한 칸 (25번)
 ```
+
+파일·폴더 이름은 모두 영어다(한글 이름 없음).
 
 - 설정 JSON의 원본은 `config.json` 하나다.
 - `lib/`는 구현 단계가 `core/`의 고정 코드를 복사해 만드는 결과다. 손으로 고치지 않고, 다시 구현하면 덮어쓴다. 폴더 하나만 올려도 동작한다.
@@ -53,3 +59,5 @@ OBJ 파일 이름을 영문 소문자·숫자·하이픈으로 바꿔 제안한�
 - [구현 명세 체크리스트 형식](12-spec-checklist.md): `spec.md`가 `config.json` 전체의 사본(JSON 블록)을 담고 `ott-build`는 그것을 읽는다. 다르면 블록으로 `config.json`을 덮어쓴다.
 
 > **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.
+
+> **정정 (spec.md)**: 쇼핑몰에 한정하지 않으려고 `product`·`productId`·상품ID를 `item`·`itemId`·물체ID로 바꾼다. 아래 본문은 기록으로 두고, 앞으로는 바뀐 이름으로 읽는다.

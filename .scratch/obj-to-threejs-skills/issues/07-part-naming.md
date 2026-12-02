@@ -53,3 +53,5 @@ AI가 OBJ 파일 이름으로 정해 보고한다. 첫 `ott-build` 전까지 바
 - [레이아웃 수정 스킬의 범위](19-layout-edit.md): `ott-plan`은 미정이 없어도 레이아웃은 묻는다(예시 화면을 보여 줌).
 
 > **정정 ([23번](23-build-records.md))**: `review.md`·`리뷰.md`는 없다. 기록은 대화 보고와 `spec.md` 항목 끝 `(상태: 이유 한 줄)` 표시로 남긴다. `ott-review`는 `ext/`·`screen/`만 고치고, `config.json`·`spec.md`는 고치지 않고 `ott-plan`으로 보낸다.
+
+> **정정 (spec.md)**: 쇼핑몰에 한정하지 않으려고 `product`·`productId`·상품ID를 `item`·`itemId`·물체ID로 바꾼다. 아래 본문은 기록으로 두고, 앞으로는 바뀐 이름으로 읽는다.

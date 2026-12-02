@@ -42,7 +42,9 @@ export function checkConfig(config, model) {
 
   if (isObj(config.model)) {
     if (typeof config.model.obj !== 'string' || !config.model.obj) err('/model/obj', 'OBJ 경로가 없어요. 추가하세요.');
-    if (!UNITS.includes(config.model.unit)) {
+    if (config.model.unit === undefined || config.model.unit === null) {
+      note('/model/unit', '단위가 미정이에요. 좌표는 OBJ 그대로 두고, ott-plan에서 단위를 물어보세요. 정해지기 전에는 슬라이더에 단위를 못 붙여요.');
+    } else if (!UNITS.includes(config.model.unit)) {
       err('/model/unit', `단위 '${config.model.unit ?? ''}'를 몰라요. ${UNITS.join(', ')} 중 하나를 쓰세요.`);
     }
   } else if (config.model !== undefined) err('/model', '{ "obj": ..., "unit": ... } 모양으로 적으세요.');
@@ -53,7 +55,15 @@ export function checkConfig(config, model) {
   if (model && isObj(config.parts)) {
     const real = new Map(model.parts.map((p) => [p.name, p]));
     const roles = new Map();
+    const real1 = model.parts.filter((p) => p.name !== '');
+    if (real1.length === 1) {
+      note('/parts', `파츠가 '${real1[0].name}' 하나뿐이라 늘이기만 할 수 있어요. 파츠별 이동·간섭 한계·파츠별 두께 하한·분해 보기는 쓸 수 없어요(구간 소진 한계와 형상 유지는 그대로예요). 쪼개려면 그룹을 나눠 다시 내보내세요. 자동으로 쪼개지 않아요.`);
+    }
     for (const p of model.parts) {
+      if (p.candidate) {
+        note('/parts/' + esc(p.name), `후보 '${p.name}'은 그룹이 없는 OBJ에서 연결 덩어리로 뽑은 것이라 미정이에요. ott-plan에서 어떤 파츠인지 물어보세요.`);
+        if (!(p.name in config.parts)) continue;
+      }
       if (p.name === '') {
         note('/parts', 'OBJ에 이름 없는 그룹(첫 g 앞의 면)이 있어요. 파츠로 만들지 않아요. ott-plan에서 어떻게 할지 물어보세요.');
       } else if (!(p.name in config.parts)) err('/parts', `OBJ의 파츠 '${p.name}'이 빠졌어요. 추가하세요.`);
@@ -89,7 +99,8 @@ export function checkConfig(config, model) {
     else {
       for (const [path, mark] of Object.entries(config.marks)) {
         const at = '/marks/' + esc(path);
-        if (!path.startsWith('/') || resolvePointer(config, path) === undefined) {
+        const pending = path === '/model/unit'; // 미정인 단위는 값이 없어도 표시할 수 있다
+        if (!path.startsWith('/') || (resolvePointer(config, path) === undefined && !pending)) {
           err(at, `가리키는 항목 '${path}'이 없어요. 있는 항목의 경로를 적으세요.`);
         }
         if (!isObj(mark) || (mark.open === undefined) === (mark.user === undefined)) {

@@ -1,0 +1,29 @@
+{
+  "item": {
+    "id": "single-group",
+    "name": "single-group"
+  },
+  "model": {
+    "obj": "obj/single-group.obj",
+    "unit": "cm",
+    "up": "z",
+    "front": 0
+  },
+  "parts": {
+    "몸통": {
+      "role": "몸통",
+      "box": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          5,
+          5,
+          5
+        ]
+      ]
+    }
+  }
+}

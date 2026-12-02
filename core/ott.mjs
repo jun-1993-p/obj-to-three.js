@@ -28,8 +28,8 @@ function check(dir) {
     }
     if (model) {
       for (const w of model.warnings) extra.push({ level: '알림', path: '/model/obj', msg: w });
-      if (!model.parts.some((p) => p.name !== '')) {
-        extra.push({ level: '오류', path: '/model/obj', msg: 'OBJ에 면이 있는 그룹이 없어요. 면이 있는 OBJ를 쓰세요.' });
+      if (model.parts.length === 0) {
+        extra.push({ level: '오류', path: '/model/obj', msg: 'OBJ에 면이 하나도 없어요. 면이 있는 OBJ를 쓰세요.' });
       }
     }
   }

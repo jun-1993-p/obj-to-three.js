@@ -1,0 +1,28 @@
+{
+  "item": {
+    "id": "no-unit",
+    "name": "no-unit"
+  },
+  "model": {
+    "obj": "obj/no-unit.obj",
+    "up": "z",
+    "front": 0
+  },
+  "parts": {
+    "몸통": {
+      "role": "몸통",
+      "box": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          5,
+          5,
+          5
+        ]
+      ]
+    }
+  }
+}

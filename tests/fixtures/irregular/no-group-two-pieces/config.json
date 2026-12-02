@@ -1,0 +1,13 @@
+{
+  "item": {
+    "id": "no-group-two-pieces",
+    "name": "no-group-two-pieces"
+  },
+  "model": {
+    "obj": "obj/no-group-two-pieces.obj",
+    "unit": "cm",
+    "up": "z",
+    "front": 0
+  },
+  "parts": {}
+}

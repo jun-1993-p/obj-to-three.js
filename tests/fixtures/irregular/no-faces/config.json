@@ -1,0 +1,13 @@
+{
+  "item": {
+    "id": "no-faces",
+    "name": "no-faces"
+  },
+  "model": {
+    "obj": "obj/no-faces.obj",
+    "unit": "cm",
+    "up": "z",
+    "front": 0
+  },
+  "parts": {}
+}

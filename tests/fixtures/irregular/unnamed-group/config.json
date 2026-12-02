@@ -1,0 +1,29 @@
+{
+  "item": {
+    "id": "unnamed-group",
+    "name": "unnamed-group"
+  },
+  "model": {
+    "obj": "obj/unnamed-group.obj",
+    "unit": "cm",
+    "up": "z",
+    "front": 0
+  },
+  "parts": {
+    "상자": {
+      "role": "상자",
+      "box": [
+        [
+          10,
+          0,
+          0
+        ],
+        [
+          15,
+          5,
+          5
+        ]
+      ]
+    }
+  }
+}

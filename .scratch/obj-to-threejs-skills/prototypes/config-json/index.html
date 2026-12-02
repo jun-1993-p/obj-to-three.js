@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>[프로토타입] 설정 JSON 형식</title>
+<style>
+body{font:14px/1.5 system-ui,sans-serif;margin:0;padding:16px;color:#222;background:#f6f6f4}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:12px 0 6px}
+.bar button{margin:0 6px 6px 0;padding:5px 10px;border:1px solid #bbb;background:#fff;color:#222;border-radius:4px;cursor:pointer}
+.bar button[aria-pressed=true]{background:#222;color:#fff}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+textarea,pre{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,Consolas,monospace;background:#fff;border:1px solid #ccc;border-radius:4px;padding:8px}
+textarea{height:78vh;white-space:pre}pre{white-space:pre-wrap;margin:0}
+table{border-collapse:collapse;background:#fff;width:100%}td,th{border:1px solid #ddd;padding:4px 6px;text-align:left}
+input[type=number]{width:90px}
+</style></head><body>
+<h1>설정 JSON 형식 시안 (버릴 코드)</h1>
+<div>왼쪽을 고치면 오른쪽에서 바로 검사해요. 좌표와 늘이는 양은 OBJ 단위, 치수·범위는 mm예요. 한계 자동 계산, 확장 변형, 제약은 흉내 내지 않아요.</div>
+<h2>사례</h2><div class="bar" id="cases"></div>
+<h2>미정·사람 확인 표시를 두는 곳</h2><div class="bar" id="variant"></div>
+<h2>일부러 틀려 보기</h2><div class="bar" id="breaks"></div>
+<div class="cols">
+  <div><h2>config.json</h2><textarea id="src" spellcheck="false"></textarea></div>
+  <div><h2>검사 결과</h2><pre id="result"></pre>
+    <h2>치수 계산 (값을 넣으면 늘이는 양을 풀어요)</h2><table id="dims"></table></div>
+</div>
+<script src="check.js"></script>
+<!-- 실제 사례 3개는 로컬 전용 파일. 없으면 지어낸 예시만 보인다. -->
+<script src="../../../../references/config-prototype/cases.js"></script>
+<script src="sample.js"></script>
+<script>
+const A = '따로 모음 (marks)', B = '항목 안에 (비교용, 읽기만)';
+let name = Object.keys(CASES)[0], inline = false, values = {};
+const $ = (id) => document.getElementById(id);
+function buttons(id, items, active, on) {
+  $(id).replaceChildren(...items.map((t) => {
+    const b = document.createElement('button'); b.textContent = t;
+    if (active !== null) b.setAttribute('aria-pressed', t === active);
+    b.onclick = () => on(t); return b;
+  }));
+}
+// 짧은 객체·배열은 한 줄로
+function pretty(v, d = 0) {
+  const one = JSON.stringify(v, null, 1).replace(/\n\s*/g, ' ');
+  if (v === null || typeof v !== 'object' || one.length + d * 2 < 96) return one;
+  const pad = '  '.repeat(d + 1), arr = Array.isArray(v);
+  const body = Object.entries(v).map(([k, x]) => pad + (arr ? '' : JSON.stringify(k) + ': ') + pretty(x, d + 1)).join(',\n');
+  return (arr ? '[' : '{') + '\n' + body + '\n' + '  '.repeat(d) + (arr ? ']' : '}');
+}
+function load() {
+  values = {};
+  const c = CASES[name].config;
+  $('src').value = pretty(inline ? CFG.toInline(c) : c);
+  $('src').readOnly = inline;
+  draw();
+}
+function draw() {
+  buttons('cases', Object.keys(CASES), name, (t) => { name = t; load(); });
+  buttons('variant', [A, B], inline ? B : A, (t) => { inline = t === B; load(); });
+  let cfg;
+  try { cfg = inline ? CASES[name].config : JSON.parse($('src').value); }
+  catch (e) { $('result').textContent = '[오류] JSON 문법: ' + e.message; $('dims').replaceChildren(); return; }
+  try {
+    const found = CFG.check(cfg, CASES[name].geo);
+    const n = (l) => found.filter((e) => e.level === l).length;
+    $('result').textContent = `오류 ${n('오류')}, 알림 ${n('알림')}\n` + found.map(CFG.line).join('\n');
+    dims(cfg, n('오류') > 0);
+  } catch (e) { $('result').textContent = '[오류] 검사기가 읽지 못했어요: ' + e.message; $('dims').replaceChildren(); }
+}
+function dims(cfg, bad) {
+  const t = $('dims'); t.replaceChildren();
+  if (bad) return;
+  const { amt, ok } = CFG.solve(cfg, values);
+  t.insertRow().innerHTML = '<th>치수</th><th>원본 (mm)</th><th>지금 (mm)</th>';
+  for (const [id, s] of Object.entries(cfg.sliders)) {
+    const r = t.insertRow();
+    r.insertCell().textContent = s.label;
+    r.insertCell().textContent = +CFG.measure(cfg, s.measure, {}).toFixed(1);
+    const i = document.createElement('input'); i.type = 'number'; i.step = s.step; i.value = +CFG.measure(cfg, s.measure, amt).toFixed(1);
+    i.onchange = () => { values[id] = +i.value; draw(); };
+    r.insertCell().append(i);
+  }
+  for (const f of Object.values(cfg.follows || {})) {
+    const r = t.insertRow(); r.insertCell().textContent = f.label + ' (따라 바뀜)';
+    for (const a of [{}, amt]) r.insertCell().textContent = +CFG.measure(cfg, f.measure, a).toFixed(1);
+  }
+  const c = t.insertRow().insertCell(); c.colSpan = 3;
+  c.textContent = '늘이는 양(OBJ 단위): ' + Object.entries(amt).map(([k, v]) => `${k} ${+v.toFixed(3)}`).join(', ') + (ok ? '' : ' (풀지 못함)');
+}
+const BREAKS = {
+  '파츠 좌표 틀림': (c) => { Object.values(c.parts)[0].box[0][0] += 1; },
+  '없는 늘이는 양': (c) => { Object.values(c.sliders)[0].adjust = 'wdith'; },
+  '두께 하한 낮춤': (c) => { const [id, s] = Object.entries(c.sliders).find(([, s]) => s.thickness); s.min = 3; delete c.marks['/sliders/' + id + '/min']; },
+  '폭 0 구간이 면을 지남': (c) => {
+    const b = Object.values(c.bands)[0], x = Object.values(c.parts)[0].box, a = 'xyz'.indexOf(b.axis);
+    const m = (x[0][a] + x[1][a]) / 2; b.range = [m, m];
+  },
+  '원래대로': null,
+};
+buttons('breaks', Object.keys(BREAKS), null, (t) => {
+  inline = false; load();
+  if (!BREAKS[t]) return;
+  const c = JSON.parse($('src').value); BREAKS[t](c); $('src').value = pretty(c); draw();
+});
+$('src').oninput = draw;
+load();
+</script>
+</body></html>

@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>[프로토타입] 뷰어 틀과 박스 형태</title>
+<!-- PROTOTYPE (버릴 코드): 조절기 화면 3안을 ?variant=A|B|C|D 로 바꿔 본다.
+     같은 파일이 바깥(가짜 상품 페이지)과 안(?frame=1, 조절기)을 모두 그린다.
+     모델은 상자로 만든 가짜 테이블이고, 한계 계산도 흉내만 낸다. -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+} }
+</script>
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.5 system-ui, "Malgun Gothic", sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+/* ===== 바깥: 가짜 상품 페이지 ===== */
+body.host { background: #eceae6; color: #222; overflow: auto; padding: 16px 16px 90px; }
+.tools { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; max-width: 1320px; margin: 0 auto 14px; }
+.tools label { display: flex; gap: 6px; align-items: center; }
+.shop { max-width: 1320px; margin: 0 auto; background: #fff; border: 1px solid #ddd; padding: 20px; }
+.shop h1 { margin: 0 0 4px; font-size: 20px; }
+.shop p { margin: 0 0 14px; color: #777; }
+.shop iframe { display: block; border: 1px dashed #bbb; max-width: 100%; margin: 0 auto; background: #fff; }
+.log { margin: 14px 0 0; background: #17181a; color: #b9e6b0; padding: 12px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; min-height: 80px; }
+.switcher { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+  background: #111; color: #fff; border-radius: 999px; padding: 8px 12px; box-shadow: 0 8px 24px #0006; z-index: 9; white-space: nowrap; }
+.switcher button { background: #333; color: #fff; border: 0; border-radius: 999px; width: 32px; height: 32px; }
+
+/* ===== 안: 조절기 ===== */
+body.frame { --bg: #f2f0eb; --surface: #fff; --fg: #201e1a; --muted: #6b655b; --line: #ddd8ce; --accent: #2f6aa8; --warn: #a35a14;
+  background: var(--bg); color: var(--fg); overflow: hidden; }
+body.frame.dark { color-scheme: dark; --bg: #151412; --surface: #1f1d1a; --fg: #ebe7e0; --muted: #a39b8f; --line: #38342e; --warn: #e6a35c; }
+#app { position: relative; width: 100%; height: 100%; container-type: size; }
+.stage { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+.stage canvas { display: block; position: absolute; inset: 0; touch-action: none; }
+.dimsvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dimsvg line { stroke: var(--accent); stroke-width: 1.2; }
+.tag { position: absolute; transform: translate(-50%, -50%); background: var(--surface); border: 1px solid var(--line); color: var(--accent);
+  border-radius: 4px; padding: 1px 6px; font: 600 12px ui-monospace, Consolas, monospace; white-space: nowrap; pointer-events: none; }
+.field { display: grid; gap: 4px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+input[type=number] { width: 72px; text-align: right; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+.limit { color: var(--warn); font-size: 12px; min-height: 18px; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 10px; }
+.btn[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.primary { border: 0; background: var(--accent); color: #fff; border-radius: 6px; padding: 10px 14px; font-weight: 600; }
+.sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+.sw[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.partlist { display: grid; gap: 2px; }
+.partlist button { text-align: left; background: none; border: 0; border-radius: 4px; padding: 3px 6px; }
+.partlist button[aria-pressed=true] { background: var(--bg); color: var(--accent); font-weight: 600; }
+h2 { font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+.total { font: 600 18px ui-monospace, Consolas, monospace; }
+
+/* A: 옆 패널 */
+.A { display: grid; grid-template-columns: minmax(0,1fr) 320px; grid-template-rows: minmax(0,1fr); height: 100%; }
+.A .side { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.A .scroll { overflow: auto; padding: 16px; display: grid; gap: 16px; align-content: start; flex: 1; }
+.A .foot { padding: 10px 16px; border-top: 1px solid var(--line); display: grid; }
+@container (max-width: 700px) { .A { grid-template-columns: 1fr; grid-template-rows: 48% 52%; } .A .side { border-left: 0; border-top: 1px solid var(--line); } }
+
+/* B: 전면 3D + 하단 독 */
+.B { display: grid; grid-template-rows: minmax(0,1fr) auto; height: 100%; }
+.B .more { position: absolute; top: 10px; right: 10px; z-index: 2; }
+.B .sheet { position: absolute; top: 50px; right: 10px; width: min(260px, calc(100% - 20px)); max-height: calc(100% - 60px); overflow: auto; z-index: 2;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 12px; }
+.B .dock { background: var(--surface); border-top: 1px solid var(--line); padding: 10px 14px; display: grid; gap: 8px; }
+.B .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.B .tabs button { flex: 0 0 auto; display: grid; text-align: left; line-height: 1.3; }
+.B .tabs small { color: var(--muted); font-weight: 400; }
+.B .ctl { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 14px; align-items: center; }
+.B .ctl .limit { grid-column: 1; }
+@container (max-width: 480px) { .B .ctl { grid-template-columns: 1fr; } }
+
+/* C: 치수 직접 조작 */
+.C { position: relative; height: 100%; }
+.C .stage { position: absolute; inset: 0; }
+.C .tag { pointer-events: auto; cursor: pointer; font-size: 13px; padding: 4px 10px; border-radius: 999px; border-color: var(--accent); }
+.C .tag.on { background: var(--accent); color: #fff; z-index: 2; }
+.C .top { position: absolute; left: 10px; right: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; pointer-events: none; z-index: 1; }
+.C .top > * { pointer-events: auto; }
+.C .pop { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(420px, calc(100% - 20px)); max-height: 70%; overflow: auto; z-index: 3;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px #0003; padding: 12px 14px; display: grid; gap: 8px; }
+.C .step { display: grid; grid-template-columns: 44px 1fr 44px; gap: 8px; align-items: center; }
+.C .step .btn { height: 44px; font-size: 20px; }
+.C .step output { text-align: center; font: 700 24px ui-monospace, Consolas, monospace; }
+
+/* D: 꽉 찬 3D + 왼쪽 떠 있는 도구 */
+.D { position: relative; height: 100%; background: #eeeeec; }
+body.dark .D { background: #1a1a19; }
+.D > .stage { position: absolute; inset: 0; }
+.D .menu { position: absolute; left: 50px; top: 50%; transform: translateY(-50%); z-index: 3; display: grid; gap: 6px; padding: 6px;
+  background: var(--surface); border-radius: 999px; box-shadow: 0 6px 24px #0002; }
+.D .menu button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--fg); padding: 0; }
+.D .menu button:hover { background: var(--bg); }
+.D .menu button[aria-pressed=true] { background: var(--accent); color: #fff; }
+.D .menu button:disabled { opacity: .3; cursor: default; }
+.D .menu hr { width: 24px; border: 0; border-top: 1px solid var(--line); margin: 0 auto; }
+.D .panel { position: absolute; right: 16px; top: 16px; bottom: 16px; width: 300px; z-index: 2; display: flex; flex-direction: column;
+  background: var(--surface); border-radius: 14px; box-shadow: 0 6px 24px #0002; overflow: hidden; }
+.D .scroll { overflow: auto; padding: 16px; display: grid; gap: 12px; align-content: start; flex: 1; }
+.D .foot { padding: 10px 16px; border-top: 1px solid var(--line); display: grid; }
+.D .toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; background: #1d1d1c; color: #fff; border-radius: 8px; padding: 6px 14px; white-space: nowrap; font-size: 13px; }
+@container (max-height: 460px) { .D .menu { gap: 0; } .D .menu button { width: 36px; height: 36px; } }
+@container (max-width: 700px) {
+  .D .menu { left: 8px; top: 8px; transform: none; gap: 0; }
+  .D .menu button { width: 36px; height: 36px; }
+  .D .panel { left: 60px; right: 8px; bottom: 8px; top: 54%; width: auto; }
+}
+</style>
+</head>
+<body>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const VARIANTS = { A: '옆 패널 (사례 계승)', B: '전면 3D + 하단 독 (한 번에 하나)', C: '치수 직접 누르기', D: '꽉 찬 3D + 왼쪽 떠 있는 도구' };
+const variant = VARIANTS[q.get('variant')] ? q.get('variant') : 'D';
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  n.append(...kids.filter(k => k != null && k !== false));
+  return n;
+};
+
+if (!q.has('frame')) host(); else frame();
+
+/* ================= 바깥 ================= */
+function host() {
+  document.body.className = 'host';
+  const opt = { variant, box: q.get('box') || '1272x623', n: q.get('n') || '5', dims: q.get('dims') ?? '1',
+    parts: q.get('parts') ?? '0', finish: q.get('finish') ?? '1', theme: q.get('theme') || 'light', accent: q.get('accent') || '#2f6aa8' };
+  const iframe = el('iframe', { title: '조절기', allow: 'fullscreen' });
+  const log = el('div', { class: 'log' }, '조절기가 보낸 메시지가 여기에 보여요.');
+  const label = el('b');
+  const apply = () => {
+    const s = new URLSearchParams(opt);
+    history.replaceState(null, '', '?' + s);
+    const [w, h] = opt.box.split('x');
+    iframe.width = w; iframe.height = h;
+    iframe.src = location.pathname.split('/').pop() + '?frame=1&' + s;
+    label.textContent = `${opt.variant} · ${VARIANTS[opt.variant]}`;
+  };
+  const select = (name, text, entries) => {
+    const s = el('select', { onchange: e => { opt[name] = e.target.value; apply(); } },
+      ...entries.map(([v, t]) => el('option', { value: v }, t)));
+    s.value = opt[name];
+    return el('label', {}, text, s);
+  };
+  const check = (name, text) => {
+    const c = el('input', { type: 'checkbox', onchange: e => { opt[name] = e.target.checked ? '1' : '0'; apply(); } });
+    c.checked = opt[name] === '1';
+    return el('label', {}, c, text);
+  };
+  const cycle = d => { const k = Object.keys(VARIANTS); opt.variant = k[(k.indexOf(opt.variant) + d + k.length) % k.length]; apply(); };
+  document.body.append(
+    el('div', { class: 'tools' },
+      select('box', '박스 크기', [['1272x623', '참고 화면 1272×623'], ['960x600', '넓게 960×600'], ['640x520', '중간 640×520'], ['360x600', '휴대폰 360×600'], ['960x420', '낮게 960×420']]),
+      select('n', '슬라이더 수', [['2', '2개'], ['5', '5개'], ['8', '8개']]),
+      check('dims', '치수선'), check('parts', '파츠 목록'), check('finish', '마감 선택'),
+      select('theme', '부모 테마', [['light', '밝게'], ['dark', '어둡게']]),
+      el('label', {}, '강조색', el('input', { type: 'color', value: opt.accent, onchange: e => { opt.accent = e.target.value; apply(); } }))),
+    el('div', { class: 'shop' }, el('h1', {}, '자작합판 테이블'), el('p', {}, '가짜 상품 페이지예요. 점선 안이 조절기 박스(iframe)예요.'), iframe, log),
+    el('div', { class: 'switcher' }, el('button', { onclick: () => cycle(-1) }, '←'), label, el('button', { onclick: () => cycle(1) }, '→')));
+  addEventListener('keydown', e => {
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.key === 'ArrowLeft') cycle(-1);
+    if (e.key === 'ArrowRight') cycle(1);
+  });
+  addEventListener('message', e => { if (e.source === iframe.contentWindow) log.textContent = JSON.stringify(e.data, null, 2); });
+  apply();
+}
+
+/* ================= 안 ================= */
+async function frame() {
+  document.body.className = 'frame' + (q.get('theme') === 'dark' ? ' dark' : '');
+  if (q.get('accent')) document.body.style.setProperty('--accent', q.get('accent'));
+  const app = el('div', { id: 'app' }, '3D 화면을 불러오는 중이에요…');
+  document.body.append(app);
+  let THREE, OrbitControls;
+  try {
+    THREE = await import('three');
+    ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+  } catch (err) { app.textContent = 'three.js를 불러오지 못했어요. 인터넷 연결을 확인해 주세요. ' + err.message; return; }
+  app.textContent = '';
+  const on = k => q.get(k) === '1';
+
+  /* ---- 상태 ---- */
+  const ALL = [
+    { id: 'w', name: '상판 폭', min: 80, max: 200, step: 1, v: 120 },
+    { id: 'd', name: '상판 깊이', min: 50, max: 110, step: 1, v: 70 },
+    { id: 'h', name: '높이', min: 40, max: 95, step: 1, v: 72 },
+    { id: 't', name: '상판 두께', min: 1.8, max: 6, step: 0.1, v: 2.4 },
+    { id: 'l', name: '다리 두께', min: 4, max: 12, step: 0.5, v: 6 },
+    { id: 'in', name: '다리 들여놓기', min: 0, max: 20, step: 0.5, v: 4 },
+    { id: 'a', name: '에이프런 높이', min: 4, max: 16, step: 0.5, v: 8 },
+    { id: 's', name: '선반 높이', min: 10, max: 50, step: 1, v: 20 },
+  ];
+  const sliders = ALL.slice(0, +q.get('n') || 5);
+  const val = Object.fromEntries(ALL.map(s => [s.id, s.v]));
+  const FINISH = { birch: ['자작', '#d9bd8f'], walnut: ['월넛', '#7a5234'], white: ['화이트', '#e8e6e1'] };
+  let finish = 'birch', selected = null, active = sliders[0].id;
+
+  function limits(id) {
+    const s = ALL.find(x => x.id === id);
+    let min = s.min, max = s.max, minWhy = '바깥 범위', maxWhy = '바깥 범위';
+    const lo = (v, why) => { if (v > min) { min = v; minWhy = why; } };
+    const hi = (v, why) => { if (v < max) { max = v; maxWhy = why; } };
+    if (id === 'w') lo(2 * (val.in + val.l) + 40, '다리와 에이프런 간섭');
+    if (id === 'd') lo(2 * (val.in + val.l) + 20, '다리끼리 간섭');
+    if (id === 'h') lo(val.s + val.a + val.t + 14, '선반과 에이프런 간섭');
+    if (id === 'l') hi((val.d - 20) / 2 - val.in, '다리끼리 간섭');
+    if (id === 'in') hi((val.d - 20) / 2 - val.l, '다리끼리 간섭');
+    if (id === 's') hi(val.h - val.a - val.t - 14, '에이프런 간섭');
+    min = Math.ceil(min / s.step - 1e-6) * s.step; max = Math.floor(max / s.step + 1e-6) * s.step;
+    return { min: +min.toFixed(1), max: +max.toFixed(1), minWhy, maxWhy };
+  }
+  const limitText = id => {
+    const L = limits(id);
+    if (val[id] <= L.min && L.minWhy !== '바깥 범위') return `더 줄일 수 없어요: ${L.minWhy}`;
+    if (val[id] >= L.max && L.maxWhy !== '바깥 범위') return `더 늘릴 수 없어요: ${L.maxWhy}`;
+    return '';
+  };
+  const payload = type => ({ type, version: 1, payload: { productId: 'demo-table', unit: 'cm',
+    values: Object.fromEntries(sliders.map(s => [s.id, val[s.id]])), finish } });
+  const send = type => parent.postMessage(payload(type), '*');
+
+  const listeners = [];
+  let timer = null, at = 0;
+  const snap = () => JSON.stringify({ val, finish });
+  const past = [snap()];
+  function commit() {
+    clearTimeout(timer); timer = null;
+    if (snap() === past[at]) return;
+    past.splice(at + 1); past.push(snap()); at++; refresh();
+  }
+  const later = () => { clearTimeout(timer); timer = setTimeout(commit, 400); };
+  function travel(k) {
+    if (timer) commit();
+    if (!past[at + k]) return;
+    at += k; const h = JSON.parse(past[at]); Object.assign(val, h.val); finish = h.finish;
+    build(); refresh(); send('change');
+  }
+  function set(id, v) {
+    const L = limits(id);
+    if (!Number.isFinite(v)) return;
+    val[id] = +Math.min(L.max, Math.max(L.min, v)).toFixed(1);
+    build(); refresh(); send('change'); later();
+  }
+  const refresh = () => listeners.forEach(f => f());
+  const watch = f => { listeners.push(f); f(); };
+
+  /* ---- 3D ---- */
+  const stage = el('div', { class: 'stage' });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(32, 1, 1, 3000);
+  camera.position.set(210, 140, 240);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7f70, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(80, 200, 120); scene.add(sun);
+  const group = new THREE.Group(); scene.add(group);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'dimsvg');
+  stage.append(renderer.domElement, svg);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 35, 0); controls.enablePan = false;
+
+  let partNames = [], reflow = null;
+  function build() {
+    group.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+    group.clear(); partNames = [];
+    const { w, d, h, t, l, a, s } = val, i = val.in;
+    const box = (name, sx, sy, sz, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshStandardMaterial({ color: FINISH[finish][1], roughness: 0.75 }));
+      m.position.set(x, y, z); m.userData.name = name;
+      m.userData.base = m.position.clone();
+      m.userData.size = [sx, sy, sz];
+      if (selected && selected !== name) { m.material.transparent = true; m.material.opacity = 0.18; }
+      if (selected === name) m.material.color.set(getComputedStyle(document.body).getPropertyValue('--accent').trim());
+      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 })));
+      group.add(m); partNames.push(name);
+    };
+    box('상판', w, t, d, 0, h - t / 2, 0);
+    const x = w / 2 - i - l / 2, z = d / 2 - i - l / 2;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], k) => box(`다리 ${k + 1}`, l, h - t, l, sx * x, (h - t) / 2, sz * z));
+    box('에이프런 1', 2 * x - l, a, 1.8, 0, h - t - a / 2, z); box('에이프런 2', 2 * x - l, a, 1.8, 0, h - t - a / 2, -z);
+    box('에이프런 3', 1.8, a, 2 * z - l, x, h - t - a / 2, 0); box('에이프런 4', 1.8, a, 2 * z - l, -x, h - t - a / 2, 0);
+    box('선반', 2 * x, 1.8, 2 * z, 0, s, 0);
+    if (reflow) reflow();
+  }
+
+  /* 분해: 파츠를 바닥에 납작하게 눕혀 겹치지 않게 늘어놓고, 위에서 내려다보는 시점으로 옮긴다 */
+  let exploded = false, spread = 0, from = 0, since = 0, move = null, saved = null, layoutSize = 200;
+  const HOME = [new THREE.Vector3(210, 140, 240), new THREE.Vector3(0, 35, 0)];
+  const flatView = () => [new THREE.Vector3(layoutSize * 0.45, layoutSize * 1.35, layoutSize * 1.05), new THREE.Vector3(0, 0, 0)];
+  function flatten() {
+    const Q = (x, y, z) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z), Math.PI / 2);
+    const items = group.children.map(m => {
+      let [a, b, c] = m.userData.size;
+      const q = new THREE.Quaternion();
+      if (a <= b && a <= c) { q.copy(Q(0, 0, 1)); [a, b] = [b, a]; }       // x가 가장 얇음
+      else if (c < b) { q.copy(Q(1, 0, 0)); [b, c] = [c, b]; }             // z가 가장 얇음
+      if (c > a) { q.premultiply(Q(0, 1, 0)); [a, c] = [c, a]; }           // 긴 쪽을 가로로
+      return { m, q, w: a, t: b, d: c };
+    }).sort((p, r) => r.w * r.d - p.w * p.d);
+    const gap = 6, max = Math.max(...items.map(i => i.w), Math.sqrt(items.reduce((n, i) => n + (i.w + gap) * (i.d + gap), 0)) * 1.4);
+    let x = 0, z = 0, row = 0, width = 0;
+    for (const i of items) {
+      if (x && x + i.w > max) { x = 0; z += row + gap; row = 0; }
+      i.x = x + i.w / 2; i.z = z + i.d / 2;
+      x += i.w + gap; row = Math.max(row, i.d); width = Math.max(width, x - gap);
+    }
+    const depth = z + row;
+    layoutSize = Math.max(width, depth * 1.4);
+    for (const i of items) i.m.userData.flat = [new THREE.Vector3(i.x - width / 2, i.t / 2, i.z - depth / 2), i.q];
+  }
+  const goView = ([pos, target]) => { move = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: target.clone(), at: performance.now() }; };
+  function toggleFlat() {
+    exploded = !exploded; from = spread; since = performance.now();
+    if (exploded) { saved = [camera.position.clone(), controls.target.clone()]; flatten(); goView(flatView()); }
+    else goView(saved || HOME);
+    refresh();
+  }
+  const ease = k => k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+  const IDENT = new THREE.Quaternion();
+  const explode = () => {
+    const now = performance.now(), goal = exploded ? 1 : 0;
+    if (spread !== goal) spread = from + (goal - from) * ease(Math.min(1, (now - since) / 1400));
+    for (const m of group.children) {
+      const [pos, q] = m.userData.flat || [m.userData.base, IDENT];
+      m.position.lerpVectors(m.userData.base, pos, spread);
+      m.quaternion.slerpQuaternions(IDENT, q, spread);
+    }
+    if (move) {
+      const k = ease(Math.min(1, (now - move.at) / 1400));
+      camera.position.lerpVectors(move.p0, move.p1, k); controls.target.lerpVectors(move.t0, move.t1, k);
+      if (k === 1) move = null;
+    }
+  };
+
+  reflow = () => { if (exploded || spread > 0) flatten(); };
+
+  /* 치수선: 슬라이더마다 두 점 */
+  function ends(id) {
+    const { w, d, h, t, l, a, s } = val, i = val.in, x = w / 2 - i - l / 2, z = d / 2 - i - l / 2, V = (a, b, c) => new THREE.Vector3(a, b, c);
+    return {
+      w: [V(-w / 2, h + 6, d / 2), V(w / 2, h + 6, d / 2)],
+      d: [V(w / 2, h + 6, d / 2), V(w / 2, h + 6, -d / 2)],
+      h: [V(-w / 2 - 8, 0, d / 2), V(-w / 2 - 8, h, d / 2)],
+      t: [V(w / 2 + 8, h - t, d / 2), V(w / 2 + 8, h, d / 2)],
+      l: [V(x - l / 2, -4, z + l / 2), V(x + l / 2, -4, z + l / 2)],
+      in: [V(w / 2 - i, 10, d / 2), V(w / 2, 10, d / 2)],
+      a: [V(0, h - t - a, z + 3), V(0, h - t, z + 3)],
+      s: [V(-x + 14, 0, z), V(-x + 14, s, z)],
+    }[id];
+  }
+  const tags = new Map(), lines = new Map();
+  for (const s of sliders) {
+    const tag = el('div', { class: 'tag', onclick: () => { if (variant === 'C') { active = active === s.id ? null : s.id; refresh(); } } });
+    const line = document.createElementNS(NS, 'line');
+    tags.set(s.id, tag); lines.set(s.id, line); stage.append(tag); svg.append(line);
+  }
+  function drawDims() {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    for (const s of sliders) {
+      // A: 전부, B·C: B는 고른 것만 / C는 전부(조작 손잡이)
+      const main = ['w', 'd', 'h'].includes(s.id) || s.id === active;
+      const show = !exploded && spread < 0.02 && (variant === 'C' || (on('dims') && (variant === 'B' ? s.id === active : main)));
+      const tag = tags.get(s.id), line = lines.get(s.id);
+      tag.hidden = !show; line.style.display = show ? '' : 'none';
+      if (!show) continue;
+      const [p, r] = ends(s.id).map(v => { const c = v.clone().project(camera); return [(c.x + 1) / 2 * W, (1 - c.y) / 2 * H]; });
+      line.setAttribute('x1', p[0]); line.setAttribute('y1', p[1]); line.setAttribute('x2', r[0]); line.setAttribute('y2', r[1]);
+      tag.style.left = (p[0] + r[0]) / 2 + 'px'; tag.style.top = (p[1] + r[1]) / 2 + 'px';
+      tag.textContent = variant === 'C' ? `${s.name} ${val[s.id]}` : `${val[s.id]} cm`;
+      tag.classList.toggle('on', variant === 'C' && s.id === active);
+    }
+  }
+
+  /* ---- 공용 조각 (배치는 안마다 따로) ---- */
+  const range = s => {
+    const r = el('input', { type: 'range', min: s.min, max: s.max, step: s.step, 'aria-label': s.name, oninput: e => { active = s.id; set(s.id, +e.target.value); } });
+    watch(() => { r.value = val[s.id]; });
+    return r;
+  };
+  const number = s => {
+    const n = el('input', { type: 'number', step: s.step, 'aria-label': s.name + ' 값', onchange: e => { active = s.id; set(s.id, +e.target.value); } });
+    watch(() => { n.value = val[s.id]; });
+    return n;
+  };
+  const live = (cls, f) => { const n = el('div', { class: cls }); watch(() => { n.textContent = f(); }); return n; };
+  const total = () => live('total', () => `${val.w} × ${val.d} × ${val.h} cm`);
+  const finishes = () => {
+    const box = el('div', { class: 'chips' }, ...Object.entries(FINISH).map(([k, [name, color]]) => {
+      const b = el('button', { class: 'sw', title: name, 'aria-label': name, style: `background:${color}`, onclick: () => { finish = k; build(); refresh(); send('change'); commit(); } });
+      watch(() => b.setAttribute('aria-pressed', finish === k)); return b;
+    }));
+    return el('div', {}, el('h2', {}, '마감'), box);
+  };
+  const parts = () => {
+    const list = el('div', { class: 'partlist' }, ...partNames.map(name => {
+      const b = el('button', { onclick: () => { selected = selected === name ? null : name; build(); refresh(); } }, name);
+      watch(() => b.setAttribute('aria-pressed', selected === name)); return b;
+    }));
+    return el('div', {}, el('h2', {}, '파츠'), list);
+  };
+  const submit = () => el('button', { class: 'primary', onclick: () => send('submit') }, '이 치수로 보내기');
+
+  build();
+
+  let inset = () => [0, 0], resize = () => {};
+
+  /* ---- 안 A ---- */
+  /* 아이콘은 직접 그린 것 */
+  const ICON = {
+    ruler: 'M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
+    undo: 'M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3',
+    redo: 'M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3',
+    camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 1 0 .01 0',
+    full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+    share: 'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2',
+    explode: 'M9 4h6v16H9zM9 12h6M5 8l-3 4 3 4M19 8l3 4-3 4',
+  };
+  const icon = name => {
+    const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor',
+      'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, v);
+    path.setAttribute('d', ICON[name]); svg.append(path); return svg;
+  };
+  const layouts = {
+    /* ---- 안 D ---- */
+    D() {
+      let open = true;
+      const toast = el('div', { class: 'toast' }); toast.hidden = true;
+      let toastTimer;
+      const say = text => { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 1800); };
+      const tool = (name, label, onclick, state) => {
+        const b = el('button', { title: label, 'aria-label': label, onclick }, icon(name));
+        if (state) watch(() => state(b)); return b;
+      };
+      const toggle = () => { open = !open; refresh(); resize(); };
+      const menu = el('div', { class: 'menu' },
+        tool('ruler', '치수 조절', toggle, b => b.setAttribute('aria-pressed', open)),
+        el('hr'),
+        tool('undo', '되돌리기', () => travel(-1), b => { b.disabled = at === 0; }),
+        tool('redo', '다시 하기', () => travel(1), b => { b.disabled = at >= past.length - 1; }),
+        tool('camera', '시점 처음으로', () => goView(exploded ? flatView() : HOME)),
+        tool('full', '전체 화면', () => {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else document.documentElement.requestFullscreen().catch(() => say('이 박스에서는 전체 화면을 쓸 수 없어요'));
+        }),
+        tool('share', '공유', () => { send('share'); say('지금 치수를 밖으로 보냈어요'); }),
+        tool('explode', '분해', toggleFlat, b => {
+          const label = exploded ? '조립' : '분해';
+          b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', exploded);
+        }));
+      const panel = el('div', { class: 'panel' },
+        el('div', { class: 'scroll' }, total(),
+          ...sliders.map(s => el('div', { class: 'field', onpointerdown: () => { active = s.id; } },
+            el('div', { class: 'row' }, el('b', {}, s.name), el('span', {}, number(s), ' cm')), range(s),
+            live('ends', () => `${limits(s.id).min} – ${limits(s.id).max}`), live('limit', () => limitText(s.id)))),
+          on('finish') && finishes(), on('parts') && parts()),
+        el('div', { class: 'foot' }, submit()));
+      watch(() => { panel.hidden = !open; });
+      inset = (w, h) => !open ? [0, 0] : w > 700 ? [110, 0] : [-26, h * 0.23];
+      return el('div', { class: 'D' }, stage, menu, panel, toast);
+    },
+    A() {
+      return el('div', { class: 'A' }, stage, el('div', { class: 'side' },
+        el('div', { class: 'scroll' }, el('div', {}, el('h2', {}, '전체 치수'), total()),
+          ...sliders.map(s => el('div', { class: 'field', onpointerdown: () => { active = s.id; } },
+            el('div', { class: 'row' }, el('b', {}, s.name), el('span', {}, number(s), ' cm')), range(s),
+            live('ends', () => `${limits(s.id).min} – ${limits(s.id).max}`), live('limit', () => limitText(s.id)))),
+          on('finish') && finishes(), on('parts') && parts()),
+        el('div', { class: 'foot' }, submit())));
+    },
+    /* ---- 안 B ---- */
+    B() {
+      const sheet = el('div', { class: 'sheet' }, on('finish') && finishes(), on('parts') && parts()); sheet.hidden = true;
+      const hasMore = on('finish') || on('parts');
+      const top = el('div', { class: 'stage' }, hasMore && el('button', { class: 'btn more', onclick: () => { sheet.hidden = !sheet.hidden; } },
+        [on('finish') && '마감', on('parts') && '파츠'].filter(Boolean).join(' · ')), sheet);
+      top.prepend(stage); stage.style.cssText = 'position:absolute;inset:0';
+      const tabs = el('div', { class: 'tabs' }, ...sliders.map(s => {
+        const b = el('button', { class: 'btn', onclick: () => { active = s.id; refresh(); } }, s.name, live('', () => `${val[s.id]} cm`));
+        watch(() => b.setAttribute('aria-pressed', active === s.id)); return b;
+      }));
+      const ctls = sliders.map(s => {
+        const c = el('div', { class: 'ctl' }, el('div', { class: 'field' }, range(s), live('ends', () => `${limits(s.id).min} – ${limits(s.id).max}`)),
+          el('span', {}, number(s), ' cm'), live('limit', () => limitText(s.id)));
+        watch(() => { c.style.display = active === s.id ? '' : 'none'; }); return c;
+      });
+      return el('div', { class: 'B' }, top, el('div', { class: 'dock' }, tabs, ...ctls, el('div', { class: 'row' }, total(), submit())));
+    },
+    /* ---- 안 C ---- */
+    C() {
+      active = null;
+      let panel = null;
+      const extra = (key, label, make) => on(key) && (() => {
+        const b = el('button', { class: 'btn', onclick: () => { panel = panel === key ? null : key; active = null; refresh(); } }, label);
+        const p = el('div', { class: 'pop' }, make()); watch(() => { p.hidden = panel !== key || !!active; });
+        return [b, p];
+      })();
+      const extras = [extra('finish', '마감', finishes), extra('parts', '파츠', parts)].filter(Boolean);
+      const pops = sliders.map(s => {
+        const bump = k => () => set(s.id, val[s.id] + k * s.step);
+        const p = el('div', { class: 'pop' },
+          el('div', { class: 'row' }, el('b', {}, s.name), el('button', { class: 'btn', onclick: () => { active = null; refresh(); } }, '닫기')),
+          el('div', { class: 'step' }, el('button', { class: 'btn', onclick: bump(-1) }, '−'), live('', () => `${val[s.id]} cm`), el('button', { class: 'btn', onclick: bump(1) }, '+')),
+          range(s), live('ends', () => `${limits(s.id).min} – ${limits(s.id).max}`), live('limit', () => limitText(s.id)));
+        p.querySelector('.step > div').replaceWith((() => { const o = el('output'); watch(() => { o.textContent = `${val[s.id]} cm`; }); return o; })());
+        watch(() => { p.hidden = active !== s.id; }); return p;
+      });
+      const send_ = submit(); send_.style.marginLeft = 'auto';
+      return el('div', { class: 'C' }, stage, el('div', { class: 'top' }, ...extras.map(e => e[0]), send_), ...extras.map(e => e[1]), ...pops);
+    },
+  };
+
+  const size = () => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h); camera.aspect = w / h;
+    camera.fov = 32 * Math.max(1, 1.35 / camera.aspect);
+    const [ix, iy] = inset(w, h);
+    if (ix || iy) camera.setViewOffset(w, h, ix, iy, w, h); else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+  };
+  resize = size;
+  app.append(layouts[variant]());
+  new ResizeObserver(size).observe(stage);
+  renderer.setAnimationLoop(() => { explode(); controls.update(); renderer.render(scene, camera); drawDims(); });
+  send('ready');
+}
+</script>
+</body>
+</html>

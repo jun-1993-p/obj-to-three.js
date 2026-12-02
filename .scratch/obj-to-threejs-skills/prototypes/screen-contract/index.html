@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>[프로토타입] 화면 파일과 고정 코드의 연결 약속</title>
+<!-- PROTOTYPE (버릴 코드). 더블클릭으로 열기, 인터넷 필요. ?variant=default|steps -->
+<style>
+  body { font: 14px system-ui, "Malgun Gothic"; margin: 16px; background: #eceae6; }
+  iframe { display: block; border: 1px dashed #999; background: #fff; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; max-width: 1100px; }
+  pre { flex: 1; min-width: 300px; height: 260px; overflow: auto; background: #17181a; color: #b9e6b0; padding: 12px; margin: 0; font-size: 12px; }
+</style>
+<div>화면 파일: <button data-v="default">screen-default (기본, D안)</button> <button data-v="steps">screen-steps (전혀 다른 화면)</button>
+  &nbsp; 박스: <button data-s="1100x600">넓게</button> <button data-s="360x600">360×600</button></div>
+<p id="name"></p>
+<iframe id="f" width="1100" height="600" allow="fullscreen"></iframe>
+<div class="row"><pre id="calls">화면 파일이 부른 약속</pre><pre id="state">고정 코드 상태</pre><pre id="out">밖으로 나간 메시지</pre></div>
+<script>
+  const $ = s => document.querySelector(s), lines = [];
+  let v = new URLSearchParams(location.search).get('variant') === 'steps' ? 'steps' : 'default';
+  function show() {
+    lines.length = 0;
+    $('#f').src = `screen-${v}/index.html`;
+    $('#name').textContent = `screen-${v}/ → index.html · screen.css · screen.js  (core/ott.js 는 두 화면이 똑같이 써요)`;
+    history.replaceState(null, '', '?variant=' + v);
+  }
+  document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { v = b.dataset.v; show(); });
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { [$('#f').width, $('#f').height] = b.dataset.s.split('x'); });
+  addEventListener('message', e => {
+    if (e.source !== $('#f').contentWindow) return;
+    if (e.data.proto) {
+      lines.unshift(e.data.call);
+      $('#calls').textContent = lines.slice(0, 30).join('\n');
+      $('#state').textContent = JSON.stringify(e.data.state, null, 2);
+    } else $('#out').textContent = JSON.stringify(e.data, null, 2);
+  });
+  show();
+</script>
+</html>

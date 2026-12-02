@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, "Malgun Gothic"; }
+:root { --bg: #eeeeec; --surface: #fff; --fg: #201e1a; }
+:root[data-ott-theme=dark] { --bg: #1a1a19; --surface: #262522; --fg: #eee; }
+body { background: var(--bg); color: var(--fg); }
+button { font: inherit; color: inherit; cursor: pointer; }
+#view { position: absolute; inset: 0; }
+#menu { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); display: grid; gap: 4px; padding: 6px; background: var(--surface); border-radius: 16px; }
+#menu button { border: 0; background: none; padding: 8px; border-radius: 8px; font-size: 12px; }
+#menu button:disabled { opacity: .3; }
+#panel { position: absolute; right: 16px; top: 16px; bottom: 16px; width: 290px; overflow: auto; background: var(--surface); border-radius: 14px; padding: 16px; display: grid; gap: 12px; align-content: start; }
+input[type=range] { width: 100%; accent-color: var(--ott-accent); }
+small { color: #a35a14; display: block; min-height: 16px; }
+#total { font-size: 18px; font-weight: 700; }
+#submit { border: 0; background: var(--ott-accent); color: #fff; padding: 10px; border-radius: 8px; }
+.ott-dim { background: var(--surface); color: var(--ott-accent); border: 1px solid var(--ott-accent); border-radius: 4px; font-size: 12px; }
+@media (max-width: 700px) {
+  #menu { left: 8px; top: 8px; transform: none; gap: 0; }
+  #panel { left: 84px; right: 8px; bottom: 8px; top: 54%; width: auto; }
+}

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE · 확장 변형의 입출력 약속</title>
+<style>
+  body{font:15px/1.6 system-ui,"Malgun Gothic",sans-serif;max-width:1100px;margin:0 auto;padding:24px;color:#222;background:#fafaf8}
+  h1{font-size:22px;margin:0} h2{font-size:16px;margin:28px 0 8px}
+  button{font:inherit;padding:5px 12px;border:1px solid #bbb;background:#fff;color:#222;border-radius:6px;cursor:pointer}
+  button[aria-pressed=true],button.next{background:#2f6aa8;border-color:#2f6aa8;color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:20px}
+  svg,pre,table{background:#fff;border:1px solid #ddd;border-radius:8px}
+  svg{width:100%;height:340px} table{border-collapse:collapse;width:100%} td,th{padding:4px 10px;text-align:left;border-bottom:1px solid #eee;vertical-align:top}
+  pre{padding:12px;overflow:auto;font:12.5px/1.5 Consolas,monospace}
+  #note{padding:10px 14px;background:#eef4fb;border-radius:8px} #err{color:#a11;font-weight:600}
+  .lab{width:130px;display:inline-block}
+</style>
+<h1>확장 변형의 입출력 약속 <small>(프로토타입 · 버릴 코드)</small></h1>
+<p>질문: 늘이는 구간으로 안 되는 모양을 AI가 별도 파일로 만들 때, 고정 코드와 무엇을 주고받아야 <b>한계·재는 치수·오류 처리</b>를 고정 코드가 계속 맡을 수 있을까요? 모델은 가짜 테이블의 정면이에요.</p>
+
+<h2>따라 해 보기</h2>
+<div class="row" id="tabs"></div><p id="desc"></p><div class="row" id="steps"></div>
+
+<h2>지금 상태</h2>
+<div id="note"></div><div id="err"></div>
+<div class="two"><svg id="view" viewBox="-120 -105 240 110"></svg><div>
+  <table id="limits"></table><p id="info"></p></div></div>
+
+<h2>자유 조작</h2>
+<div class="row"><span class="lab">에이프런</span><span id="apron" class="row"></span></div>
+<div class="row"><span class="lab">보강대 간섭 검사</span><span id="check" class="row"></span></div>
+<div id="sliders"></div>
+
+<h2>파일과 설정</h2>
+<pre id="tree"></pre>
+<div class="two"><div><b>config.json 중 확장 부분 (지금 켠 것)</b><pre id="cfg"></pre></div><div><b>켠 확장 파일의 내용</b><pre id="src"></pre></div></div>
+
+<script src="core/engine.js"></script>
+<script>
+  const SOURCES = {}; /* 화면 표시용 */
+  const register = OTT.extension;
+  OTT.extension = def => {
+    SOURCES[document.currentScript.getAttribute('src')] = 'OTT.extension({\n  contract: ' + def.contract + ',\n  ' + (def.transform || def.overlap).toString() + ',\n});';
+    register(def);
+  };
+</script>
+<script src="ext/arch-apron.js"></script>
+<script src="ext/broken-apron.js"></script>
+<script src="ext/brace-overlap.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const APRON = { none: '구간만', arch: '아치 확장', broken: '고장난 확장' };
+const CHECK = { box: '상자 검사(기본)', precise: '정밀 확장' };
+let apron = 'none', check = 'box', engine, config;
+
+function reset(a = apron, c = check) {
+  apron = a; check = c;
+  const extensions = [];
+  if (a === 'arch') extensions.push({ file: 'ext/arch-apron.js', transform: true, parts: ['에이프런'], params: { endZ: 52 } });
+  if (a === 'broken') extensions.push({ file: 'ext/broken-apron.js', transform: true, parts: ['에이프런'], params: {} });
+  if (c === 'precise') extensions.push({ file: 'ext/brace-overlap.js', overlap: true, pairs: [['선반', '보강대']], params: {} });
+  config = { minThickness: 3, extensions };
+  engine = OTT.engine.create(config);
+}
+const act = fn => { fn(); render(); };
+function button(label, on) { const b = document.createElement('button'); b.textContent = label; b.onclick = on; return b; }
+
+function render() {
+  const t0 = performance.now(), st = engine.state(), ms = (performance.now() - t0).toFixed(0);
+  $('note').textContent = st.note; $('err').textContent = st.error || '';
+  $('view').innerHTML = '<line x1="-120" y1="0" x2="120" y2="0" stroke="#999" stroke-width=".4"/>' + Object.entries(st.parts || {}).map(([n, p]) => {
+    const pts = []; for (let i = 0; i < p.length; i += 3) pts.push(p[i] + ',' + -p[i + 2]);
+    const hot = config.extensions.some(e => (e.parts && e.parts.includes(n)) || (e.pairs && e.pairs.flat().includes(n)));
+    return `<polygon points="${pts.join(' ')}" fill="${hot ? '#a9c8e8' : '#d9bd8f'}" stroke="#5a4630" stroke-width=".3"><title>${n}</title></polygon>`;
+  }).join('');
+  $('limits').innerHTML = '<tr><th>슬라이더</th><th>값</th><th>지금 한계</th><th>막은 원인</th></tr>' + st.limits.map(l =>
+    `<tr><td>${l.name}</td><td>${l.value}</td><td>${l.min} – ${l.max}</td><td>${[l.minWhy && '아래: ' + l.minWhy, l.maxWhy && '위: ' + l.maxWhy].filter(Boolean).join('<br>') || '바깥 범위'}</td></tr>`).join('') +
+    `<tr><td>아치 아래 높이<br><small>(재는 치수)</small></td><td>${st.clear ?? '—'}</td><td colspan="2">${st.keep == null ? '지키는 값 없음' : st.keep + ' 지키는 중'}</td></tr>`;
+  $('info').textContent = `한계를 계산하며 부른 횟수 누적: 확장 변형 ${engine.calls.transform}번, 확장 검사 ${engine.calls.overlap}번 (이번 계산 ${ms} ms)`;
+  for (const [id, list, cur, pick] of [['apron', APRON, apron, k => reset(k, check)], ['check', CHECK, check, k => reset(apron, k)]])
+    $(id).replaceChildren(...Object.entries(list).map(([k, label]) => { const b = button(label, () => act(() => pick(k))); b.setAttribute('aria-pressed', k === cur); return b; }));
+  const v = st.values;
+  $('sliders').replaceChildren(...[['w', '폭'], ['h', '높이'], ['s', '선반 폭'], ['c', '아치 아래 높이']].map(([id, name]) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('span'); lab.className = 'lab'; lab.textContent = name; row.append(lab);
+    for (const d of [-20, -5, -1, 1, 5, 20]) row.append(button((d > 0 ? '+' : '') + d,
+      () => act(() => id === 'c' ? engine.setClearance(Math.round(st.clear) + d) : engine.set(id, Math.round(v[id]) + d))));
+    return row;
+  }));
+  const used = config.extensions;
+  $('cfg').textContent = JSON.stringify({ extensions: used.map(({ transform, overlap, ...e }) => e) }, null, 2);
+  $('src').textContent = used.map(e => `// ${e.file}\n${SOURCES[e.file]}`).join('\n\n') || '(확장 없음)';
+}
+
+$('tree').textContent = `<조절기 프로젝트>/
+  obj/  core/  screen/  config.json  spec.md  review.md
+  ext/                 ← 이 상품이 실제로 쓰는 확장 파일 (원본)
+    arch-apron.js
+  cases/               ← 상황과 해결을 남긴 기록. 조절기는 여기를 읽지 않음
+    INDEX.md
+    arch-apron/        case.md, transform.js (ext/ 파일의 사본)
+  lib/                 ← ott-build가 core/ · screen/ · ext/를 복사해 만듦. cases/는 안 실림`;
+
+const WALK = [
+  { name: '1. 구간만으로는 안 됨', a: 'none', c: 'box', desc: '폭을 늘려도 아치가 솟은 높이는 6 cm 그대로예요. 이 상품은 폭에 비례해야 한다고 해요. 그다음 확장을 켜서 비교해요.',
+    steps: [['폭 150', () => engine.set('w', 150)], ['아치 확장 켜기', () => reset('arch')], ['폭 150', () => engine.set('w', 150)]] },
+  { name: '2. 한계는 엔진이 찾음', a: 'arch', c: 'box', desc: '확장 파일에는 한계 코드가 없어요. 엔진이 확장을 여러 번 불러 보며 어디서 두께가 모자라는지 찾아요(파란 파츠).',
+    steps: [['폭 220까지 요청', () => engine.set('w', 220)], ['폭 100으로', () => engine.set('w', 100)]] },
+  { name: '3. 재는 치수 유지', a: 'arch', c: 'box', desc: '"아치 아래 높이"를 60으로 정한 뒤 폭을 바꿔요. 아치 모양이 확장 코드로 바뀌어도 엔진이 높이를 다시 찾아요.',
+    steps: [['아치 아래 높이 60', () => engine.setClearance(60)], ['폭 160', () => engine.set('w', 160)], ['높이 직접 70 (지키기 해제)', () => engine.set('h', 70)]] },
+  { name: '4. 정밀 간섭 검사', a: 'arch', c: 'box', desc: '비스듬한 보강대는 상자 검사로는 실제보다 훨씬 일찍 막혀요. 같은 파일 형식의 확장 검사를 켜요. 상자가 겹칠 때만 불러요.',
+    steps: [['선반 폭 90 요청', () => engine.set('s', 90)], ['정밀 확장 켜기', () => reset('arch', 'precise')], ['선반 폭 90 요청', () => engine.set('s', 90)]] },
+  { name: '5. 확장이 고장남', a: 'broken', c: 'box', desc: '폭 140을 넘으면 이상한 좌표를 내는 확장이에요. 엔진은 마지막으로 멀쩡했던 값에서 멈추고 원인에 파일 이름을 보여 줘요. 높이와 선반은 계속 움직여요.',
+    steps: [['폭 180 요청', () => engine.set('w', 180)], ['높이 80', () => engine.set('h', 80)], ['선반 폭 28', () => engine.set('s', 28)]] },
+];
+let tab = 0, at = 0;
+function walk(i) { tab = i; at = 0; reset(WALK[i].a, WALK[i].c); draw(); render(); }
+function draw() {
+  $('tabs').replaceChildren(...WALK.map((w, i) => { const b = button(w.name, () => walk(i)); b.setAttribute('aria-pressed', i === tab); return b; }));
+  $('desc').textContent = WALK[tab].desc;
+  $('steps').replaceChildren(...WALK[tab].steps.map(([label, fn], i) => {
+    const b = button(`${i + 1}) ${label}`, () => { fn(); at++; draw(); render(); }); b.disabled = i !== at; if (i === at) b.className = 'next'; return b;
+  }), button('처음부터', () => walk(tab)));
+}
+walk(0);
+</script>
+</html>

@@ -55,13 +55,14 @@ export function checkConfig(config, model) {
   if (model && isObj(config.parts)) {
     const real = new Map(model.parts.map((p) => [p.name, p]));
     const roles = new Map();
-    const real1 = model.parts.filter((p) => p.name !== '');
-    if (real1.length === 1) {
-      note('/parts', `파츠가 '${real1[0].name}' 하나뿐이라 늘이기만 할 수 있어요. 파츠별 이동·간섭 한계·파츠별 두께 하한·분해 보기는 쓸 수 없어요(구간 소진 한계와 형상 유지는 그대로예요). 쪼개려면 그룹을 나눠 다시 내보내세요. 자동으로 쪼개지 않아요.`);
+    const namedParts = model.parts.filter((p) => p.name !== '');
+    if (namedParts.length === 1) {
+      note('/parts', `파츠가 '${namedParts[0].name}' 하나뿐이라 늘이기만 할 수 있어요. 파츠별 이동·간섭 한계·파츠별 두께 하한·분해 보기는 쓸 수 없어요(구간 소진 한계와 형상 유지는 그대로예요). 쪼개려면 그룹을 나눠 다시 내보내세요. 자동으로 쪼개지 않아요.`);
     }
     for (const p of model.parts) {
       if (p.candidate) {
-        note('/parts/' + esc(p.name), `후보 '${p.name}'은 그룹이 없는 OBJ에서 연결 덩어리로 뽑은 것이라 미정이에요. ott-plan에서 어떤 파츠인지 물어보세요.`);
+        // 조각이 하나뿐이면 어차피 파츠 하나로 처리하므로 후보 알림은 위 알림과 겹쳐 생략한다
+        if (model.parts.length > 1) note('/parts/' + esc(p.name), `후보 '${p.name}'은 그룹이 없는 OBJ에서 이어진 면 묶음으로 뽑은 것이라 미정이에요. ott-plan에서 어떤 파츠인지 물어보세요.`);
         if (!(p.name in config.parts)) continue;
       }
       if (p.name === '') {

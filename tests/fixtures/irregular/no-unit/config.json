@@ -6,19 +6,20 @@
   "model": {
     "obj": "obj/no-unit.obj",
     "up": "z",
-    "front": 0
+    "front": 0,
+    "unit": null
   },
   "parts": {
     "몸통": {
       "role": "몸통",
       "box": [
         [
-          0,
+          20,
           0,
           0
         ],
         [
-          5,
+          25,
           5,
           5
         ]

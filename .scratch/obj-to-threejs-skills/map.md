@@ -35,7 +35,7 @@ Label: wayfinder:map
 - [파츠 구분 단계의 방식](issues/07-part-naming.md): 세 단계를 `ott-plan`으로 통합, AI가 추측하고 미정만 질문(확인은 선택), 전체 수정은 `ott-attr-edit` HTML, 이름은 설정의 대응표(`묶음 이름 + 번호`), 고객 화면 파츠 표시는 기본 끔
 - [슬라이더 구성 단계의 방식](issues/08-slider-setup.md): `ott-spec` 분리(`spec.md`가 있어야 구현), `ott-plan`이 모든 의문을 묻기, 슬라이더 지시 필수, 연동·따라 바뀌는 치수는 확정, 두께는 연속값, 파일명 영어
 - [뷰어 틀과 박스 형태](issues/09-viewer-box.md): 기본 레이아웃은 꽉 찬 3D + 왼쪽 떠 있는 버튼 + 조절기 안 오른쪽 패널(좁으면 아래), 분해는 바닥에 납작하게 펼치기, 최소 360×600, 부모에서는 밝게·어둡게와 강조색만
-- [레이아웃 수정 스킬의 범위](issues/19-layout-edit.md): `ott-plan`이 예시 화면을 보여 주고 묻기, 나중 수정은 `ott-layout-edit`, 기본값은 최초 실행의 출발점이고 유지해도 사용자 레이아웃, 배치는 별도 화면 파일로 자유(기본값만 둠), 고정 코드는 수정 안 함, `ott-review`가 실행해 설정 JSON과 비교, [ADR-0002](../../docs/adr/0002-free-screen-files.md)
+- [레이아웃 수정 스킬의 범위](issues/19-layout-edit.md): `ott-plan`이 예시 화면을 보여 주고 묻기, 나중 수정도 `ott-plan`(`ott-layout-edit`는 이후 없앰), 기본값은 최초 실행의 출발점이고 유지해도 사용자 레이아웃, 배치는 별도 화면 파일로 자유(기본값만 둠), 고정 코드는 수정 안 함, `ott-review`가 실행해 설정 JSON과 비교, [ADR-0002](../../docs/adr/0002-free-screen-files.md)
 - [화면 파일과 고정 코드의 연결 약속](issues/20-screen-contract.md): 화면 파일은 `screen/`의 HTML·CSS·JS, 기본 레이아웃도 화면 파일(없을 때만 복사), 화면은 `ott` 객체만 사용, 치수 이름표는 고정 코드가 만듦, 약속 번호 안에서는 추가만
 - [확장 변형의 입출력 약속](issues/17-extension-contract.md): `ext/`의 classic 스크립트, 모든 파츠를 읽고 새 좌표(또는 새 좌표와 면)를 돌려줌, 계산 방법은 자유(같은 입력에 같은 답만), 정밀 간섭은 확장 검사 `overlap`, 오류면 마지막 값에서 멈춤, `cases/`는 루트의 기록
 - [설정 JSON 형식](issues/11-config-json.md): 구간은 `grow` 이름의 늘이는 양을 늘리고, 슬라이더는 모두 "잰 치수 + 늘이는 양" 한 모양(함께 풀어 값 유지), 미정·사람이 정한 값은 `marks`에 JSON 경로로, 검사기 문장은 `[오류|알림] /경로: 한국어 문장`
@@ -45,6 +45,8 @@ Label: wayfinder:map
 - [코드 리뷰 단계의 검사 항목](issues/13-review-checks.md): `ott-review`는 검사하고 바로 고침(`review.md` 없음, 결과는 대화로만), 해시·슬라이더 세 점·형상·화면·확장 검사, `code-review`는 있으면 Spec 축만 씀, 고치는 곳은 `config.json`·`ext/`·`screen/`(`spec.md`·`core/`는 안 건드림), 최대 3번 반복
 - [내보내기 통로 형식](issues/10-export-channel.md): `postMessage` 하나(`ready`/`change`/`share`/`submit`, `{type, version, payload}`), payload는 `productId`·`unit`·`values`·`finish`·`size`, 시작값은 주소 `#values`로만, 보낼 곳은 `origin=` 없으면 안 보냄, 단독으로 열면 자기 창에 보냄, 통로 `version`은 약속 번호와 따로·추가만
 - [붙이기 안내 wizard](issues/14-embed-wizard.md): `ott-embed`는 Node 마법사로 사람 몫 4단계(주소·`origin`·테마·눈 확인)만, 위치는 후보 하나 확인, 로컬 HTML만 직접 고침(표시 주석, `.bak`), iframe 코드와 받는 예시까지만 씀, 주소·테마·레이아웃은 전역 `~/.ott/`, [ADR-0003](../../docs/adr/0003-global-user-defaults.md)
+
+- [사례 자료 활용 방식](issues/15-case-usage.md): 기존 조절기 세 개는 사례로 안 싣고 일반 규칙만 가이드에, 사례는 `ott-review` 통과 뒤 `cases/`와 `~/.ott/cases/`에 자동 기록(새 스킬 없음), `case.md` 앞머리 다섯 항목, 쓸지는 `ott-plan`이 묻고 기본은 그대로 쓰기, `ott-layout-edit`는 `ott-plan`에 흡수
 
 ## Not yet specified
 

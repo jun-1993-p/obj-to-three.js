@@ -38,3 +38,5 @@ Blocked by: 09, 10
 ## Comments
 
 - [뷰어 틀과 박스 형태](09-viewer-box.md): iframe에 `allow="fullscreen"`이 필요하고, 최소 크기는 360×600, 폭은 부모에 맞춘다. 테마(밝게·어둡게, 강조색)는 주소로 넘긴다.
+
+- [사례 자료 활용 방식](15-case-usage.md) 중 사용자 결정: 레이아웃 저장 질문은 `ott-layout-edit`가 아니라 `ott-plan`의 레이아웃 확정 끝에서 한다.

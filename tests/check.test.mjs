@@ -326,3 +326,100 @@ test('따라 바뀌는 치수의 재는 곳이 틀리면 [오류]', () => {
   assert.equal(r.status, 1);
   assert.ok(findings(r).includes('[오류] /follows/apron/measure: { "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.'), r.out);
 });
+
+// ---- 형상 유지, 곡면 특징, 내장 변형 ----
+
+// 반지름 10 사분원 띠(y 0~20, 단위 mm)와 그 띠를 x 2~8에서 지나는 늘이는 구간
+function arcProject(edit) {
+  const pt = (k) => [10 * Math.cos((k * Math.PI) / 16), 10 * Math.sin((k * Math.PI) / 16)].map((v) => Math.round(v * 1e4) / 1e4);
+  const lines = ['g 곡면'];
+  for (let k = 0; k <= 8; k++) {
+    const [x, z] = pt(k);
+    lines.push(`v ${x} 0 ${z}`, `v ${x} 20 ${z}`);
+  }
+  for (let k = 0; k < 8; k++) lines.push(`f ${2 * k + 1} ${2 * k + 3} ${2 * k + 4} ${2 * k + 2}`);
+  // 파츠가 하나뿐이라는 알림을 피하려고 구간 밖에 판 하나를 둔다
+  lines.push('g 판', 'v 20 0 0', 'v 30 0 0', 'v 30 20 0', 'v 20 20 0', 'f 19 20 21 22');
+  return project('table', (ctx) => {
+    ctx.obj = lines.join('\n') + '\n';
+    ctx.cfg.model.unit = 'mm';
+    ctx.cfg.parts = { 곡면: { role: '곡면', box: [[0, 0, 0], [10, 20, 10]] }, 판: { role: '판', box: [[20, 0, 0], [30, 20, 0]] } };
+    ctx.cfg.bands = { mid: { axis: 'x', range: [2, 8], grow: 'w', moves: 'after', label: '가운데' } };
+    ctx.cfg.sliders = { w: { label: '폭', measure: { axis: 'x', from: 0, to: 10 }, adjust: 'w', min: 5, max: 30 } };
+    edit?.(ctx.cfg);
+  });
+}
+
+test('구간이 곡면 특징 후보를 지나는데 형상 유지 표시가 없으면 [알림], 그 축을 유지하면 없다', () => {
+  const r = check(arcProject());
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(findings(r), ['[알림] /bands/mid/range: 구간 안 x 2~8에서 파츠 \'곡면\'의 곡면 특징 후보(x 0~10)가 보여요. 늘이면 곡선이 찌그러져요. 구간을 옮기거나 /parts/곡면/keep에 "x"를 넣으세요. 늘여도 되는 곳이면 그대로 두세요.']);
+
+  const kept = check(arcProject((cfg) => { cfg.parts['곡면'].keep = 'x'; }));
+  assert.deepEqual(findings(kept), []);
+});
+
+test('형상 유지(keep)와 기준점(anchor)의 모양이 틀리면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => {
+    cfg.parts['상판'].keep = 'xw';
+    cfg.parts['다리 1'].keep = true;
+    cfg.parts['다리 2'].keep = 'z';
+    cfg.parts['다리 2'].anchor = [1, 2];
+    cfg.parts['다리 3'].anchor = [1, 2, 3];
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  const shape = '유지할 축을 x, y, z 글자로 겹치지 않게 적으세요(예: "xyz").';
+  assert.ok(f.includes(`[오류] /parts/상판/keep: ${shape}`), r.out);
+  assert.ok(f.includes(`[오류] /parts/다리 1/keep: ${shape}`), r.out);
+  assert.ok(f.includes('[오류] /parts/다리 2/anchor: 기준점을 [x, y, z] 숫자 세 개로 적으세요.'), r.out);
+  assert.ok(f.includes('[오류] /parts/다리 3/anchor: 형상 유지(keep)가 없는 파츠의 기준점은 쓰이지 않아요. keep을 적거나 anchor를 지우세요.'), r.out);
+});
+
+test('정상 쌍(stool): 사분면 아핀 좌판과 형상 유지 파츠가 있어도 오류 0개', () => {
+  const r = check(path.join(fixtures, 'stool'));
+  assert.deepEqual(findings(r), []);
+  assert.equal(r.status, 0);
+});
+
+test('내장 변형: 모르는 종류, 없는 파츠, 형상 유지와 겹침, 같은 파츠 두 번은 [오류]', () => {
+  const r = check(project('stool', ({ cfg }) => {
+    const seat = cfg.builtins[0];
+    cfg.builtins = [
+      { ...seat, use: 'twist' },
+      { ...seat, part: '없음' },
+      { ...seat, part: '손잡이' },
+      seat,
+      seat,
+    ];
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  assert.ok(f.includes("[오류] /builtins/0/use: 내장 변형 'twist'를 몰라요. quadrant-affine 중 하나를 쓰세요."), r.out);
+  assert.ok(f.includes("[오류] /builtins/1/part: 파츠 '없음'이 없어요. /parts에 있는 원래 이름을 쓰세요."), r.out);
+  assert.ok(f.includes("[오류] /builtins/2/part: 파츠 '손잡이'은 형상 유지(keep)라 내장 변형을 함께 쓸 수 없어요. 둘 중 하나만 적으세요."), r.out);
+  assert.ok(f.includes("[오류] /builtins/4/part: 파츠 '좌판'에 내장 변형이 이미 있어요(/builtins/3). 한 파츠에 하나만 적으세요."), r.out);
+});
+
+test('사분면 아핀: 기준점 모양이 틀리거나 지원하지 않는 형상이면 [오류]', () => {
+  const run = (edit) => findings(check(project('stool', ({ cfg }) => edit(cfg.builtins[0].points, cfg))));
+  // 사분면이 셋뿐
+  assert.ok(run((pts) => pts.pop()).includes('[오류] /builtins/0/points: 사분면마다 { "a", "b", "c" } 기준점을 하나씩, 네 개 적으세요.'));
+  // 기준점 좌표가 숫자 세 개가 아님
+  assert.ok(run((pts) => { pts[1].a = [1, 2]; }).includes('[오류] /builtins/0/points/1/a: 기준점을 [x, y, z] 숫자 세 개로 적으세요.'));
+  // a, b, c가 한 줄 위에 있음(아핀을 정할 수 없음)
+  assert.ok(run((pts) => { pts[2].b = [pts[2].c[0] * 2, pts[2].c[1] * 2, pts[2].c[2]]; pts[2].a = [pts[2].c[0] * 3, pts[2].c[1] * 3, pts[2].c[2]]; })
+    .includes('[오류] /builtins/0/points/2: a, b, c가 한 줄 위에 있어 아핀을 정할 수 없어요. 바깥 변의 서로 다른 두 점과 안쪽 모서리를 고르세요.'));
+  // 두 c가 같은 사분면(가운데를 기준으로 나뉘지 않음)
+  assert.ok(run((pts) => { pts[0] = JSON.parse(JSON.stringify(pts[2])); })
+    .includes('[오류] /builtins/0/points: 안쪽 모서리 c 네 개가 가운데를 둘러싼 서로 다른 사분면에 있지 않아요. 가운데를 기준으로 사분면이 나뉘는 판에만 쓸 수 있어요. 다른 형상은 확장 변형을 쓰세요.'));
+  // a가 그 사분면 바깥에 있음
+  assert.ok(run((pts) => { pts[3].a = [-pts[3].a[0], pts[3].a[1], pts[3].a[2]]; })
+    .some((l) => l.startsWith('[오류] /builtins/0/points/3/a: 기준점이 c의 사분면 바깥 영역에 있지 않아요.')));
+  // 판이 위 축에 수직이 아님: 위 축을 y로 보면 c 네 개가 xz 평면에서 사분면으로 나뉘지 않는다
+  assert.ok(run((pts, cfg) => { cfg.model.up = 'y'; })
+    .includes('[오류] /builtins/0/points: 안쪽 모서리 c 네 개가 가운데를 둘러싼 서로 다른 사분면에 있지 않아요. 가운데를 기준으로 사분면이 나뉘는 판에만 쓸 수 있어요. 다른 형상은 확장 변형을 쓰세요.'));
+  // 기준점이 판 밖에 있어 사분면 영역에 판의 꼭짓점이 없음
+  assert.ok(run((pts) => pts.forEach((q) => ['a', 'b', 'c'].forEach((k) => { q[k] = [q[k][0] * 100, q[k][1] * 100, q[k][2]]; })))
+    .includes("[오류] /builtins/0/points/0: 이 사분면의 c 바깥에 '좌판'의 꼭짓점이 없어요. c를 판의 안쪽 모서리에 두세요."));
+});

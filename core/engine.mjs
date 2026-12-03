@@ -10,6 +10,8 @@
 //  - 모든 슬라이더를 함께 풀어 다른 슬라이더를 바꿔도 정한 치수가 유지된다.
 //  - also(연동)는 슬라이더 값과 같은 비율로 맞춘다.
 // 따라 바뀌는 치수 { measure } 는 풀이에 끼지 않고 늘이는 양에 따라 잰다.
+// 변형 순서: 늘이는 구간 → 파츠마다 형상 유지(parts[이름].keep, anchor) 또는 내장 변형(builtins) → 노멀 다시 계산.
+//  잰 치수는 구간만으로 잰다(형상 유지·내장 변형은 재는 곳을 바꾸지 않는다).
 // 한계(limits, clampValues)가 읽는 항목:
 //  - 슬라이더 min, max(바깥 범위, mm), thickness(두께 슬라이더: min을 생략하면 원본이 하한)
 //  - 파츠 hitboxes: 속 빈 파츠를 나눈 간섭용 상자 [[[x0,y0,z0],[x1,y1,z1]], ...](OBJ 단위). 없으면 파츠 전체 상자.
@@ -20,6 +22,70 @@ export const MOVES = { after: 0, both: 0.5, before: 1 };
 export const UNIT_MM = { mm: 1, cm: 10, m: 1000 };
 
 const bandList = (config) => Object.values(config.bands ?? {});
+
+// 내장 변형의 종류. 새 종류는 여기에 { prepare(config, entry) → (amounts) → (x, y, z) → [x', y', z'] }를 더한다.
+// 모양 검사는 검사기(config-check.mjs)의 같은 이름 항목이 한다.
+export const BUILTINS = {
+  // 사분면 아핀: 가운데를 기준으로 사분면이 나뉘는 판. 판은 위 축(model.up, 기본 z)에 수직이다.
+  // { use: 'quadrant-affine', part, points: [{ a, b, c } × 4] }
+  //  - 사분면마다 기준점 c(가운데 쪽 안쪽 모서리)와 a·b(바깥 변의 두 점). 가운데는 c 네 개의 평균.
+  //  - 가운데에서 보아 c보다 바깥(두 축 모두)에 있는 점은 그 사분면의 아핀으로 옮긴다:
+  //    a, b, c를 구간대로 옮긴 세 점이 아핀을 정한다. 그래서 바깥 변이 곧게 남는다.
+  //  - 그 밖(가운데 십자)의 점과 위 축 좌표는 구간대로 옮긴다.
+  'quadrant-affine': {
+    prepare(config, entry) {
+      const bands = bandList(config);
+      const regions = quadrantRegions(config, entry.points);
+      const [i, j] = regions.axes;
+      // 사분면마다 기준 변 u1 = a - c, u2 = b - c와 그 행렬식(점을 c + s·u1 + t·u2로 풀 때 쓴다)
+      const frames = entry.points.map((q) => {
+        const u1 = [q.a[i] - q.c[i], q.a[j] - q.c[j]];
+        const u2 = [q.b[i] - q.c[i], q.b[j] - q.c[j]];
+        return { c: q.c, u1, u2, det: u1[0] * u2[1] - u2[0] * u1[1] };
+      });
+      return (amounts) => {
+        const moveAxis = (p, a) => mapCoord(bands, 'xyz'[a], p[a], amounts);
+        // 구간대로 옮긴 a, b, c(판의 두 축만)
+        const movedRefs = entry.points.map((q) => [q.a, q.b, q.c].map((p) => [moveAxis(p, i), moveAxis(p, j)]));
+        return (x, y, z) => {
+          const p = [x, y, z];
+          const out = [moveAxis(p, 0), moveAxis(p, 1), moveAxis(p, 2)];
+          const k = regions.quadrantOf(p);
+          if (k < 0) return out;
+          const { c, u1, u2, det } = frames[k];
+          const [A, B, C] = movedRefs[k];
+          const dx = p[i] - c[i];
+          const dy = p[j] - c[j];
+          const s = (dx * u2[1] - u2[0] * dy) / det;
+          const t = (u1[0] * dy - dx * u1[1]) / det;
+          out[i] = C[0] + s * (A[0] - C[0]) + t * (B[0] - C[0]);
+          out[j] = C[1] + s * (A[1] - C[1]) + t * (B[1] - C[1]);
+          return out;
+        };
+      };
+    },
+  },
+};
+
+// 판이 놓인 두 축(위 축을 뺀 나머지). 위 축은 model.up, 없으면 z.
+export const planeAxes = (config) => {
+  const up = Object.hasOwn(AXES, config.model?.up) ? AXES[config.model.up] : 2;
+  return [0, 1, 2].filter((a) => a !== up);
+};
+
+// 사분면 아핀의 사분면 나누기. 엔진과 검사기가 같은 판정을 쓴다.
+// 가운데는 c들의 평균이고, 가운데에서 보아 두 축 모두 c보다 바깥(여유 포함)인 점이 그 사분면이다.
+// 결과 { axes: [i, j], center, inside(k, p), quadrantOf(p) → 사분면 번호, 없으면 -1(가운데 십자) }
+export function quadrantRegions(config, points) {
+  const [i, j] = planeAxes(config);
+  const center = [i, j].map((a) => points.reduce((s, q) => s + q.c[a], 0) / points.length);
+  const reach = points.map((q) => [q.c[i] - center[0], q.c[j] - center[1]]);
+  const inside = (k, p) => {
+    const d = [p[i] - center[0], p[j] - center[1]];
+    return [0, 1].every((e) => d[e] * Math.sign(reach[k][e]) >= Math.abs(reach[k][e]) - BOX_TOLERANCE);
+  };
+  return { axes: [i, j], center, inside, quadrantOf: (p) => reach.findIndex((_, k) => inside(k, p)) };
+}
 
 // 한 축 좌표 v를 늘이는 양(grow 이름 → OBJ 단위 길이)에 따라 옮긴다.
 function mapCoord(bands, axis, v, amounts) {
@@ -95,18 +161,90 @@ export function dimensions(config, amounts) {
   return { sliders: of(config.sliders), follows: of(config.follows) };
 }
 
-// 파츠 좌표를 늘이는 양대로 옮긴다. positions는 [x,y,z, ...] 펼친 배열이고 원본은 바꾸지 않는다.
-export function deformPositions(config, positions, amounts) {
+// ---- 파츠 하나의 움직임 ----
+// 형상 유지 parts[이름].keep: 유지할 축 글자('xyz', 'x' ...). 그 축에서는 기준점만 구간을 따라가고
+//   파츠는 늘지 않고 옮겨진다. 기준점 parts[이름].anchor는 [x,y,z], 없으면 파츠 상자 가운데.
+// 내장 변형 builtins: [{ use, part, ... }]. 한 파츠에 하나. 종류는 BUILTINS.
+// 결과 { at(amounts) → (x, y, z) → [x', y', z'], axes? }.
+//  axes(amounts) → [fx, fy, fz]가 있으면 축마다 따로 단조롭게 옮기므로, 상자 끝값만 옮겨도
+//  옮긴 상자가 정확하다(한계 계산이 쓴다). 내장 변형은 축을 섞으므로 axes가 없다.
+function motionOf(config, name, positions) {
   const bands = bandList(config);
+  const builtin = (Array.isArray(config.builtins) ? config.builtins : [])
+    .find((b) => b?.part === name && Object.hasOwn(BUILTINS, b.use));
+  if (builtin) {
+    return { at: BUILTINS[builtin.use].prepare(config, builtin) };
+  }
+  const info = config.parts?.[name];
+  const keep = typeof info?.keep === 'string' ? info.keep : '';
+  let anchor = null;
+  if (keep) {
+    const [mn, mx] = boxOfPositions(positions);
+    anchor = Array.isArray(info.anchor) ? info.anchor : mn.map((v, a) => (v + mx[a]) / 2);
+  }
+  const axes = (amounts) => [0, 1, 2].map((a) => {
+    const ax = 'xyz'[a];
+    if (!keep.includes(ax)) return (v) => mapCoord(bands, ax, v, amounts);
+    const shift = mapCoord(bands, ax, anchor[a], amounts) - anchor[a];
+    return (v) => v + shift;
+  });
+  return {
+    axes,
+    at: (amounts) => {
+      const [fx, fy, fz] = axes(amounts);
+      return (x, y, z) => [fx(x), fy(y), fz(z)];
+    },
+  };
+}
+
+function boxOfPositions(positions) {
+  const mn = [Infinity, Infinity, Infinity];
+  const mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i++) {
+    const a = i % 3;
+    if (positions[i] < mn[a]) mn[a] = positions[i];
+    if (positions[i] > mx[a]) mx[a] = positions[i];
+  }
+  return [mn, mx];
+}
+
+function movePositions(map, positions) {
   const out = new Array(positions.length);
-  for (let i = 0; i < positions.length; i++) out[i] = mapCoord(bands, 'xyz'[i % 3], positions[i], amounts);
+  for (let i = 0; i < positions.length; i += 3) {
+    const q = map(positions[i], positions[i + 1], positions[i + 2]);
+    out[i] = q[0];
+    out[i + 1] = q[1];
+    out[i + 2] = q[2];
+  }
   return out;
 }
 
-// 슬라이더 값으로 모델 전체를 변형한다. 결과: { parts: [{ name, positions }], amounts, ok }
+// 삼각형마다 면 노멀(단위 벡터)을 세 꼭짓점에 똑같이 적는다. 넓이가 0인 삼각형은 [0,0,0].
+export function faceNormals(positions) {
+  const out = new Array(positions.length);
+  for (let i = 0; i < positions.length; i += 9) {
+    const ux = positions[i + 3] - positions[i];
+    const uy = positions[i + 4] - positions[i + 1];
+    const uz = positions[i + 5] - positions[i + 2];
+    const vx = positions[i + 6] - positions[i];
+    const vy = positions[i + 7] - positions[i + 1];
+    const vz = positions[i + 8] - positions[i + 2];
+    let n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const len = Math.hypot(...n);
+    n = len > 0 ? n.map((c) => c / len) : [0, 0, 0];
+    for (let k = 0; k < 9; k++) out[i + k] = n[k % 3];
+  }
+  return out;
+}
+
+// 슬라이더 값으로 모델 전체를 변형한다. 순서: 늘이는 구간 → 형상 유지·내장 변형 → 노멀 다시 계산.
+// 결과: { parts: [{ name, positions, normals }], amounts, ok }. 원본은 바꾸지 않는다.
 export function deform(config, model, values = {}) {
   const { amounts, ok } = solve(config, values);
-  const parts = model.parts.map((p) => ({ name: p.name, positions: deformPositions(config, p.positions, amounts) }));
+  const parts = model.parts.map((p) => {
+    const positions = movePositions(motionOf(config, p.name, p.positions).at(amounts), p.positions);
+    return { name: p.name, positions, normals: faceNormals(positions) };
+  });
   return { parts, amounts, ok };
 }
 
@@ -157,9 +295,23 @@ export const BOX_TOLERANCE = 0.005;
 export const inBox = (box, positions, i) =>
   [0, 1, 2].every((a) => positions[i + a] >= box[0][a] - BOX_TOLERANCE && positions[i + a] <= box[1][a] + BOX_TOLERANCE);
 
-// 상자 하나: 고른 꼭짓점들을 축마다 폭 0 구간으로 나눈 칸별 최솟값·최댓값만 남긴다.
-// 구간만으로 옮길 때 칸 안에서는 좌표 순서가 유지되므로(구간 소진 전) 이 끝값만 옮기면 옮긴 상자가 정확하다.
-function boxProbe(planes, positions, inside) {
+// 상자 하나를 옮겨 보려고 남기는 꼭짓점.
+//  - 축마다 따로 옮기는 파츠(motion.axes): 축마다 폭 0 구간으로 나눈 칸별 최솟값·최댓값만 남긴다.
+//    칸 안에서는 좌표 순서가 유지되므로(구간 소진 전) 이 끝값만 옮기면 옮긴 상자가 정확하다.
+//  - 내장 변형 파츠: 축이 섞이므로 고른 꼭짓점을 모두(겹친 것은 하나로) 남긴다.
+function boxProbe(planes, motion, positions, inside) {
+  if (!motion.axes) {
+    const seen = new Set();
+    const pts = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      if (inside && !inside(positions, i)) continue;
+      const key = `${positions[i]},${positions[i + 1]},${positions[i + 2]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pts.push(positions[i], positions[i + 1], positions[i + 2]);
+    }
+    return { motion, pts };
+  }
   const axes = [[], [], []];
   for (let a = 0; a < 3; a++) {
     const lo = new Map();
@@ -173,16 +325,17 @@ function boxProbe(planes, positions, inside) {
     }
     axes[a] = [...lo.values(), ...hi.values()];
   }
-  return axes;
+  return { motion, axes };
 }
 
 // 옮긴 상자 [[x0,y0,z0],[x1,y1,z1]]
-function movedBox(config, axes, amounts) {
-  const bands = bandList(config);
+function movedBox(probe, amounts) {
+  if (probe.pts) return boxOfPositions(movePositions(probe.motion.at(amounts), probe.pts));
+  const fns = probe.motion.axes(amounts);
   const mn = [];
   const mx = [];
-  axes.forEach((coords, a) => {
-    const t = coords.map((v) => mapCoord(bands, 'xyz'[a], v, amounts));
+  probe.axes.forEach((coords, a) => {
+    const t = coords.map(fns[a]);
     mn[a] = Math.min(...t);
     mx[a] = Math.max(...t);
   });
@@ -197,19 +350,20 @@ function limitContext(config, model) {
   const planes = [0, 1, 2].map((a) =>
     [...new Set(bandList(config).filter((b) => AXES[b.axis] === a && b.range[0] === b.range[1]).map((b) => b.range[0]))]);
   const roleOf = (name) => config.parts?.[name]?.role ?? name;
+  const named = model.parts.filter((p) => p.name !== '');
+  const motions = new Map(named.map((p) => [p.name, motionOf(config, p.name, p.positions)]));
   const boxes = [];
-  for (const p of model.parts) {
-    if (p.name === '') continue;
+  for (const p of named) {
     const hit = config.parts?.[p.name]?.hitboxes;
     const list = Array.isArray(hit) && hit.length ? hit : [null];
     for (const hb of list) {
       const inside = hb && ((pos, i) => inBox(hb, pos, i));
-      boxes.push({ part: p.name, axes: boxProbe(planes, p.positions, inside) });
+      boxes.push({ part: p.name, probe: boxProbe(planes, motions.get(p.name), p.positions, inside) });
     }
   }
   // 원래 떨어져 있던 상자 쌍만 본다. 원래 겹쳐 있던 것은 간섭이 아니다.
   // 같은 파츠라도 나눈 상자끼리 원래 떨어져 있었으면 본다(속 빈 파츠의 벽끼리).
-  const start = boxes.map((b) => movedBox(config, b.axes, {}));
+  const start = boxes.map((b) => movedBox(b.probe, {}));
   const pairs = [];
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -220,7 +374,7 @@ function limitContext(config, model) {
   const extents = start.flatMap(([mn, mx]) => [0, 1, 2].map((a) => mx[a] - mn[a])).filter((e) => e > HIT_EPS);
   const thinnest = extents.length ? Math.min(...extents) : Infinity;
   // 부착 관계는 파츠 전체의 상자로 본다
-  const wholes = new Map(model.parts.filter((p) => p.name !== '').map((p) => [p.name, boxProbe(planes, p.positions)]));
+  const wholes = new Map(named.map((p) => [p.name, boxProbe(planes, motions.get(p.name), p.positions)]));
   return { boxes, pairs, roleOf, wholes, thinnest };
 }
 
@@ -246,7 +400,7 @@ export const RULE_KINDS = {
 function brokenRule(config, ctx, amounts) {
   const cache = new Map();
   const box = (name) => {
-    if (!cache.has(name)) cache.set(name, movedBox(config, ctx.wholes.get(name), amounts));
+    if (!cache.has(name)) cache.set(name, movedBox(ctx.wholes.get(name), amounts));
     return cache.get(name);
   };
   for (const r of config.rules ?? []) {
@@ -263,7 +417,7 @@ function blockedBy(config, ctx, values) {
   if (!ok) return { kind: 'solve', label: '슬라이더끼리 같은 치수를 정해 풀 수 없음' };
   const band = foldedBand(config, amounts);
   if (band) return { kind: 'band', label: band.label };
-  const moved = ctx.boxes.map((b) => movedBox(config, b.axes, amounts));
+  const moved = ctx.boxes.map((b) => movedBox(b.probe, amounts));
   for (const [i, j] of ctx.pairs) {
     if (boxesOverlap(moved[i], moved[j])) {
       return { kind: 'hit', label: `간섭: ${ctx.roleOf(ctx.boxes[i].part)} ↔ ${ctx.roleOf(ctx.boxes[j].part)}` };
@@ -280,7 +434,7 @@ function stepsFor(config, ctx, values, id, from, to) {
   if (!a.ok || !b.ok || !Number.isFinite(ctx.thinnest)) return SAMPLES;
   let far = 0;
   for (const box of ctx.boxes) {
-    const [p, q] = [movedBox(config, box.axes, a.amounts), movedBox(config, box.axes, b.amounts)];
+    const [p, q] = [movedBox(box.probe, a.amounts), movedBox(box.probe, b.amounts)];
     for (let k = 0; k < 3; k++) far = Math.max(far, Math.abs(q[0][k] - p[0][k]), Math.abs(q[1][k] - p[1][k]));
   }
   return Math.min(MAX_STEPS, Math.max(SAMPLES, Math.ceil((2 * far) / ctx.thinnest)));

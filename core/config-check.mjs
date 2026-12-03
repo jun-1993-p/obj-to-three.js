@@ -1,7 +1,8 @@
 // 설정 JSON 검사기. 결과는 [{ level: '오류'|'알림', path, msg }].
 // path는 JSON 포인터(/parts/다리 1/box)이고 msg는 사람이 바로 고칠 수 있는 한 문장이다.
 import { boxOf } from './obj.mjs';
-import { AXES, BOX_TOLERANCE, MOVES, RULE_KINDS, UNIT_MM, inBox, measure, solve } from './engine.mjs';
+import { AXES, BOX_TOLERANCE, BUILTINS, MOVES, RULE_KINDS, UNIT_MM, inBox, measure, planeAxes, quadrantRegions, solve } from './engine.mjs';
+import { curveFeatures } from './analyze.mjs';
 
 const UNITS = Object.keys(UNIT_MM);
 
@@ -92,10 +93,16 @@ export function checkConfig(config, model) {
         err(at + '/box', `OBJ와 어긋나요. ${JSON.stringify(box.map((p) => p.map(round)))}로 적으세요.`);
       }
       checkHitboxes(part.hitboxes, at + '/hitboxes', name, geo.positions, err);
+      checkKeep(part, at, err);
     }
   }
 
+  if (isObj(config.model) && config.model.up !== undefined && !Object.hasOwn(AXES, config.model.up)) {
+    err('/model/up', `위 축 '${config.model.up}'를 몰라요. ${Object.keys(AXES).join(', ')} 중 하나를 쓰세요.`);
+  }
   checkBands(config, model, err);
+  checkBuiltins(config, model, err);
+  checkCurves(config, model, note);
   checkRules(config, model, err);
 
   // marks: 가리키는 경로가 있어야 한다
@@ -279,6 +286,129 @@ function checkHitboxes(hitboxes, at, name, positions, err) {
     }
     if (!any) err(p, `상자 안에 '${name}'의 꼭짓점이 없어요. 파츠의 속 빈 곳을 피해 벽을 감싸게 적으세요.`);
   });
+}
+
+// 형상 유지: keep은 유지할 축 글자, anchor는 기준점(keep이 있을 때만)
+function checkKeep(part, at, err) {
+  const { keep, anchor } = part;
+  if (keep !== undefined) {
+    const ok = typeof keep === 'string' && /^[xyz]+$/.test(keep) && new Set(keep).size === keep.length;
+    if (!ok) err(at + '/keep', '유지할 축을 x, y, z 글자로 겹치지 않게 적으세요(예: "xyz").');
+  }
+  if (anchor === undefined) return;
+  if (!isPoint(anchor)) err(at + '/anchor', '기준점을 [x, y, z] 숫자 세 개로 적으세요.');
+  else if (keep === undefined) err(at + '/anchor', '형상 유지(keep)가 없는 파츠의 기준점은 쓰이지 않아요. keep을 적거나 anchor를 지우세요.');
+}
+
+const isPoint = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+
+// 내장 변형. 종류마다 모양 검사(BUILTIN_CHECKS)가 있다. 엔진의 BUILTINS와 이름이 같다.
+const BUILTIN_CHECKS = {
+  'quadrant-affine': checkQuadrantAffine,
+};
+
+function checkBuiltins(config, model, err) {
+  const list = config.builtins;
+  if (list === undefined) return;
+  if (!Array.isArray(list)) {
+    err('/builtins', '[{ "use": ..., "part": ..., ... }] 목록으로 적으세요.');
+    return;
+  }
+  const known = isObj(config.parts) ? config.parts : {};
+  const geo = new Map((model?.parts ?? []).map((p) => [p.name, p.positions]));
+  const taken = new Map(); // 파츠 → 처음 쓴 경로
+  list.forEach((b, i) => {
+    const at = `/builtins/${i}`;
+    if (!isObj(b)) { err(at, '{ "use": ..., "part": ..., ... } 모양으로 적으세요.'); return; }
+    let ok = true;
+    if (!Object.hasOwn(BUILTINS, b.use)) {
+      err(at + '/use', `내장 변형 '${b.use ?? ''}'를 몰라요. ${Object.keys(BUILTINS).join(', ')} 중 하나를 쓰세요.`);
+      ok = false;
+    }
+    if (typeof b.part !== 'string' || !Object.hasOwn(known, b.part) || (model && !geo.has(b.part))) {
+      err(at + '/part', `파츠 '${b.part ?? ''}'이 없어요. /parts에 있는 원래 이름을 쓰세요.`);
+      return;
+    }
+    if (isObj(known[b.part]) && known[b.part].keep !== undefined) {
+      err(at + '/part', `파츠 '${b.part}'은 형상 유지(keep)라 내장 변형을 함께 쓸 수 없어요. 둘 중 하나만 적으세요.`);
+      ok = false;
+    }
+    if (!ok) return;
+    // 엔진은 파츠마다 종류를 아는 첫 항목만 쓴다
+    if (taken.has(b.part)) {
+      err(at + '/part', `파츠 '${b.part}'에 내장 변형이 이미 있어요(${taken.get(b.part)}). 한 파츠에 하나만 적으세요.`);
+      return;
+    }
+    taken.set(b.part, at);
+    BUILTIN_CHECKS[b.use](config, b, at, geo.get(b.part), err);
+  });
+}
+
+// 사분면 아핀: 가운데를 기준으로 사분면이 나뉘는 판만 지원한다(엔진 BUILTINS 설명 참고).
+function checkQuadrantAffine(config, b, at, positions, err) {
+  const pts = b.points;
+  if (!Array.isArray(pts) || pts.length !== 4 || !pts.every(isObj)) {
+    err(at + '/points', '사분면마다 { "a", "b", "c" } 기준점을 하나씩, 네 개 적으세요.');
+    return;
+  }
+  let ok = true;
+  pts.forEach((q, k) => {
+    for (const key of ['a', 'b', 'c']) {
+      if (!isPoint(q[key])) { err(`${at}/points/${k}/${key}`, '기준점을 [x, y, z] 숫자 세 개로 적으세요.'); ok = false; }
+    }
+  });
+  if (!ok) return;
+  const regions = quadrantRegions(config, pts);
+  const [i, j] = regions.axes;
+  const rel = (p) => [p[i] - regions.center[0], p[j] - regions.center[1]];
+  pts.forEach((q, k) => {
+    const [u, v] = [q.a, q.b].map((p) => [p[i] - q.c[i], p[j] - q.c[j]]);
+    if (Math.abs(u[0] * v[1] - v[0] * u[1]) < 1e-9) {
+      err(`${at}/points/${k}`, 'a, b, c가 한 줄 위에 있어 아핀을 정할 수 없어요. 바깥 변의 서로 다른 두 점과 안쪽 모서리를 고르세요.');
+      ok = false;
+    }
+  });
+  const quadrant = (q) => rel(q.c).map(Math.sign).join(',');
+  const quads = new Set(pts.map(quadrant));
+  if (quads.size !== 4 || [...quads].some((s) => s.includes('0'))) {
+    err(at + '/points', '안쪽 모서리 c 네 개가 가운데를 둘러싼 서로 다른 사분면에 있지 않아요. 가운데를 기준으로 사분면이 나뉘는 판에만 쓸 수 있어요. 다른 형상은 확장 변형을 쓰세요.');
+    return;
+  }
+  if (!ok) return;
+  pts.forEach((q, k) => {
+    for (const key of ['a', 'b']) {
+      if (!regions.inside(k, q[key])) {
+        err(`${at}/points/${k}/${key}`, '기준점이 c의 사분면 바깥 영역에 있지 않아요. a, b는 그 사분면 판의 바깥 변 위에 두세요.');
+      }
+    }
+    if (!positions) return;
+    let any = false;
+    for (let n = 0; n < positions.length && !any; n += 3) any = regions.inside(k, positions.slice(n, n + 3));
+    if (!any) err(`${at}/points/${k}`, `이 사분면의 c 바깥에 '${b.part}'의 꼭짓점이 없어요. c를 판의 안쪽 모서리에 두세요.`);
+  });
+}
+
+// 늘이는 구간(폭이 있는 것)이 곡면 특징 후보를 지나는데 그 축을 유지하지 않으면 알린다.
+// 내장 변형 파츠는 판의 두 축을 내장 변형이 맡으므로 그 축은 보지 않는다.
+function checkCurves(config, model, note) {
+  if (!model || !isObj(config.bands) || !isObj(config.parts)) return;
+  const plane = planeAxes(config).map((a) => 'xyz'[a]);
+  const builtinParts = new Set((Array.isArray(config.builtins) ? config.builtins : []).map((b) => b?.part));
+  const features = curveFeatures(config, model).filter((f) => {
+    const part = config.parts[f.part];
+    if (!isObj(part)) return false;
+    if (typeof part.keep === 'string' && part.keep.includes(f.axis)) return false;
+    return !(builtinParts.has(f.part) && plane.includes(f.axis));
+  });
+  for (const [id, b] of Object.entries(config.bands)) {
+    if (!isObj(b) || !Array.isArray(b.range) || !(b.range[1] > b.range[0])) continue;
+    for (const f of features) {
+      if (f.axis !== b.axis || !(b.range[0] < f.range[1] && f.range[0] < b.range[1])) continue;
+      const lo = round(Math.max(b.range[0], f.range[0]));
+      const hi = round(Math.min(b.range[1], f.range[1]));
+      note(`/bands/${esc(id)}/range`, `구간 안 ${b.axis} ${lo}~${hi}에서 파츠 '${f.part}'의 곡면 특징 후보(${f.axis} ${round(f.range[0])}~${round(f.range[1])})가 보여요. 늘이면 곡선이 찌그러져요. 구간을 옮기거나 /parts/${esc(f.part)}/keep에 "${b.axis}"를 넣으세요. 늘여도 되는 곳이면 그대로 두세요.`);
+    }
+  }
 }
 
 // 삼각형 하나라도 평면(축 a의 값 c)을 지나거나 닿으면 true

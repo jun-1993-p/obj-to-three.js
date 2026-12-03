@@ -7,12 +7,30 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // 상자 하나 = 꼭짓점 8개 + 사각형 면 6개(바깥쪽이 앞면)
-function boxObj(name, [[x0, y0, z0], [x1, y1, z1]], base) {
+function boxShape([[x0, y0, z0], [x1, y1, z1]]) {
   const v = [
     [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
     [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
   ];
   const faces = [[1, 4, 3, 2], [5, 6, 7, 8], [1, 2, 6, 5], [2, 3, 7, 6], [3, 4, 8, 7], [4, 1, 5, 8]];
+  return { v, faces };
+}
+
+// xy 평면의 볼록 다각형(반시계 방향)을 z0~z1로 세운 기둥
+function prismShape(poly, z0, z1) {
+  const n = poly.length;
+  const v = [...poly.map(([x, y]) => [x, y, z0]), ...poly.map(([x, y]) => [x, y, z1])];
+  const faces = [
+    poly.map((_, i) => n - i),
+    poly.map((_, i) => n + i + 1),
+    ...poly.map((_, i) => [i + 1, ((i + 1) % n) + 1, ((i + 1) % n) + n + 1, i + n + 1]),
+  ];
+  return { v, faces };
+}
+
+const shapeBox = ({ v }) => [0, 1].map((k) => [0, 1, 2].map((a) => (k ? Math.max : Math.min)(...v.map((p) => p[a]))));
+
+function shapeObj(name, { v, faces }, base) {
   const lines = [`g ${name}`, ...v.map((p) => `v ${p.join(' ')}`)];
   for (const f of faces) lines.push(`f ${f.map((i) => i + base).join(' ')}`);
   return lines;
@@ -25,11 +43,15 @@ function build(dir, id, label, parts, extra = {}) {
     model: { obj: `obj/${id}.obj`, unit: 'cm', up: 'z', front: 0 },
     parts: {},
   };
-  parts.forEach(([name, box], i) => {
+  // 파츠는 [이름, 상자] 또는 [이름, 모양({ v, faces }), 더할 파츠 설정]
+  let base = 0;
+  for (const [name, geo, more] of parts) {
+    const shape = Array.isArray(geo) ? boxShape(geo) : geo;
     // v 줄이 그룹 헤더 뒤에 오지만 OBJ는 전역 번호라 base로 이어 붙인다
-    lines.push(...boxObj(name, box, i * 8));
-    config.parts[name] = { role: name, box };
-  });
+    lines.push(...shapeObj(name, shape, base));
+    base += shape.v.length;
+    config.parts[name] = { role: name, box: shapeBox(shape), ...more };
+  }
   Object.assign(config, extra);
   fs.mkdirSync(path.join(dir, 'obj'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'obj', `${id}.obj`), lines.join('\n') + '\n');
@@ -80,3 +102,25 @@ build(path.join(here, 'chair'), 'test-chair', '시험용 의자', [
   ['다리 3', [[-20, 16, 0], [-16, 20, 40]]],
   ['다리 4', [[16, 16, 0], [20, 20, 40]]],
 ]);
+
+// 사분면 아핀 좌판(가운데 십자를 뺀 팔각형 판)과 형상 유지 손잡이가 있는 스툴. 원본: 좌판 한 변(x) 300, 높이 420(mm).
+const quad = (sx, sy) => ({ a: [sx, sy * 15, 42], b: [sx * 15, sy, 42], c: [sx, sy, 42] });
+build(path.join(here, 'stool'), 'test-stool', '시험용 스툴', [
+  ['좌판', prismShape([[1, -15], [15, -1], [15, 1], [1, 15], [-1, 15], [-15, 1], [-15, -1], [-1, -15]], 40, 42)],
+  ['다리 1', [[-15, -0.9, 0], [15, 0.9, 40]]],
+  ['다리 2', [[-0.9, -15, 0], [0.9, 15, 40]]],
+  ['손잡이', [[5, 5, 38], [7, 7, 39.5]], { keep: 'xyz' }],
+], {
+  bands: {
+    xp: { axis: 'x', range: [2, 12], grow: 'arm', moves: 'after', label: '가로대' },
+    xm: { axis: 'x', range: [-12, -2], grow: 'arm', moves: 'before', label: '가로대' },
+    yp: { axis: 'y', range: [2, 12], grow: 'arm', moves: 'after', label: '가로대' },
+    ym: { axis: 'y', range: [-12, -2], grow: 'arm', moves: 'before', label: '가로대' },
+    leg: { axis: 'z', range: [5, 35], grow: 'leg', moves: 'after', label: '다리 직선부' },
+  },
+  builtins: [{ use: 'quadrant-affine', part: '좌판', points: [quad(-1, -1), quad(1, -1), quad(1, 1), quad(-1, 1)] }],
+  sliders: {
+    side: { label: '좌판 한 변', measure: { axis: 'x', from: -15, to: 15 }, adjust: 'arm', min: 200, max: 600, step: 1 },
+    height: { label: '높이', measure: { axis: 'z', from: 0, to: 42 }, adjust: 'leg', min: 300, max: 800, step: 5 },
+  },
+});

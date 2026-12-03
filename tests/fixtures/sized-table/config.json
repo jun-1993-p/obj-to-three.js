@@ -1,0 +1,207 @@
+{
+  "item": {
+    "id": "test-sized-table",
+    "name": "치수 조절 탁자"
+  },
+  "model": {
+    "obj": "obj/test-sized-table.obj",
+    "unit": "cm",
+    "up": "z",
+    "front": 0
+  },
+  "parts": {
+    "상판": {
+      "role": "상판",
+      "box": [
+        [
+          -45,
+          -30,
+          67
+        ],
+        [
+          45,
+          30,
+          70
+        ]
+      ]
+    },
+    "다리 1": {
+      "role": "다리 1",
+      "box": [
+        [
+          -45,
+          -30,
+          0
+        ],
+        [
+          -39,
+          -24,
+          67
+        ]
+      ]
+    },
+    "다리 2": {
+      "role": "다리 2",
+      "box": [
+        [
+          39,
+          -30,
+          0
+        ],
+        [
+          45,
+          -24,
+          67
+        ]
+      ]
+    },
+    "다리 3": {
+      "role": "다리 3",
+      "box": [
+        [
+          -45,
+          24,
+          0
+        ],
+        [
+          -39,
+          30,
+          67
+        ]
+      ]
+    },
+    "다리 4": {
+      "role": "다리 4",
+      "box": [
+        [
+          39,
+          24,
+          0
+        ],
+        [
+          45,
+          30,
+          67
+        ]
+      ]
+    },
+    "에이프런 1": {
+      "role": "에이프런 1",
+      "box": [
+        [
+          -39,
+          -30,
+          60
+        ],
+        [
+          39,
+          -28,
+          67
+        ]
+      ]
+    }
+  },
+  "bands": {
+    "width": {
+      "axis": "x",
+      "range": [
+        -30,
+        30
+      ],
+      "grow": "width",
+      "moves": "both",
+      "label": "상판·에이프런 가운데"
+    },
+    "depth": {
+      "axis": "y",
+      "range": [
+        -20,
+        20
+      ],
+      "grow": "depth",
+      "moves": "both",
+      "label": "상판 깊이 가운데"
+    },
+    "height": {
+      "axis": "z",
+      "range": [
+        10,
+        50
+      ],
+      "grow": "height",
+      "moves": "after",
+      "label": "다리 가운데"
+    },
+    "top": {
+      "axis": "z",
+      "range": [
+        68,
+        69
+      ],
+      "grow": "top",
+      "moves": "after",
+      "label": "상판 두께 가운데"
+    }
+  },
+  "sliders": {
+    "width": {
+      "label": "폭·깊이",
+      "measure": {
+        "axis": "x",
+        "from": -45,
+        "to": 45
+      },
+      "adjust": "width",
+      "also": [
+        {
+          "measure": {
+            "axis": "y",
+            "from": -30,
+            "to": 30
+          },
+          "adjust": "depth"
+        }
+      ],
+      "min": 600,
+      "max": 1400,
+      "step": 10
+    },
+    "height": {
+      "label": "높이",
+      "measure": {
+        "axis": "z",
+        "from": 0,
+        "to": 70
+      },
+      "adjust": "height",
+      "min": 500,
+      "max": 900,
+      "step": 10
+    },
+    "top": {
+      "label": "상판 두께",
+      "measure": {
+        "axis": "z",
+        "from": 67,
+        "to": 70
+      },
+      "adjust": "top",
+      "min": 20,
+      "max": 60,
+      "step": 1
+    }
+  },
+  "follows": {
+    "apron": {
+      "label": "에이프런 길이",
+      "measure": {
+        "axis": "x",
+        "from": -39,
+        "to": 39
+      },
+      "with": [
+        "width"
+      ]
+    }
+  }
+}

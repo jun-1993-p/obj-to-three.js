@@ -35,7 +35,7 @@ function project(fixture, edit) {
 
 const findings = (r) => r.lines.filter((l) => l.startsWith('['));
 
-for (const name of ['table', 'chair']) {
+for (const name of ['table', 'chair', 'sized-table']) {
   test(`정상 쌍(${name})은 오류 0개이고 종료 상태 0`, () => {
     const r = check(path.join(fixtures, name));
     assert.deepEqual(findings(r), []);
@@ -169,4 +169,83 @@ test('음수 인덱스는 지금까지 나온 꼭짓점 기준으로 읽는다',
   const r = check(dir);
   assert.deepEqual(findings(r), []);
   assert.equal(r.status, 0);
+});
+
+// ---- 늘이는 구간·슬라이더·따라 바뀌는 치수 ----
+
+test('폭 0 구간이 파츠 면이 지나는 곳에 있으면 [오류]', () => {
+  const dir = project('sized-table', ({ cfg }) => {
+    cfg.bands.gap = { axis: 'x', range: [0, 0], grow: 'width', moves: 'after', label: '가운데' };
+  });
+  const r = check(dir);
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).some((l) => l.startsWith("[오류] /bands/gap/range: 폭 0 구간(x=0)이 면이 지나는 곳에 있어요(파츠 '상판', '에이프런 1').")), r.out);
+});
+
+test('폭 0 구간이 면의 가장자리에 닿아도 [오류]', () => {
+  const dir = project('sized-table', ({ cfg }) => {
+    cfg.bands.gap = { axis: 'x', range: [39, 39], grow: 'width', moves: 'after', label: '다리 옆' };
+  });
+  const r = check(dir);
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).some((l) => l.startsWith("[오류] /bands/gap/range: 폭 0 구간(x=39)이 면이 지나는 곳에 있어요(파츠 '상판', '다리 2', '다리 4', '에이프런 1').")), r.out);
+});
+
+test('폭 0 구간이 파츠 사이 빈 곳에 있으면 통과한다', () => {
+  // 상자 둘 사이(x=0)는 비어 있다
+  const obj = ['g 왼쪽', 'v -10 0 0', 'v -1 0 0', 'v -1 5 0', 'v -10 5 0', 'f 1 2 3 4', 'g 오른쪽', 'v 1 0 0', 'v 10 0 0', 'v 10 5 0', 'v 1 5 0', 'f 5 6 7 8'].join('\n') + '\n';
+  const dir = project('table', (ctx) => {
+    ctx.obj = obj;
+    ctx.cfg.parts = { 왼쪽: { role: '왼쪽', box: [[-10, 0, 0], [-1, 5, 0]] }, 오른쪽: { role: '오른쪽', box: [[1, 0, 0], [10, 5, 0]] } };
+    ctx.cfg.bands = { gap: { axis: 'x', range: [0, 0], grow: 'gap', moves: 'after', label: '사이' } };
+    ctx.cfg.sliders = { length: { label: '길이', measure: { axis: 'x', from: -10, to: 10 }, adjust: 'gap' } };
+  });
+  const r = check(dir);
+  assert.deepEqual(findings(r), []);
+  assert.equal(r.status, 0);
+});
+
+test('슬라이더의 adjust가 없는 늘이는 양이면 [오류]와 있는 이름', () => {
+  const r = check(project('sized-table', ({ cfg }) => { cfg.sliders.height.adjust = 'hieght'; }));
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).includes("[오류] /sliders/height/adjust: 'hieght'만큼 늘어나는 구간이 없어요. 있는 이름을 쓰세요: width, depth, height, top"), r.out);
+});
+
+test('조절하는 슬라이더가 없는 늘이는 구간은 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => { delete cfg.sliders.top; }));
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).includes("[오류] /bands/top/grow: 'top'을 조절하는 슬라이더가 없어요. 슬라이더의 adjust에 넣거나 구간을 지우세요."), r.out);
+});
+
+test('구간을 늘여도 잰 치수가 안 바뀌면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => { cfg.sliders.top.measure = { axis: 'x', from: -45, to: -39 }; }));
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).includes("[오류] /sliders/top/measure: 'top'을 늘여도 잰 치수가 안 바뀌어요. 재는 곳이나 구간을 고치세요."), r.out);
+});
+
+test('두 슬라이더가 같은 치수를 정해 풀 수 없으면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => { cfg.sliders.top.measure = { axis: 'z', from: 0, to: 70 }; }));
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).some((l) => l.startsWith('[오류] /sliders: 슬라이더끼리 같은 치수를 정해서 풀 수 없어요.')), r.out);
+});
+
+test('구간과 슬라이더 모양이 틀리면 고칠 곳을 알려 준다', () => {
+  const r = check(project('sized-table', ({ cfg }) => {
+    cfg.bands.width.axis = 'w';
+    cfg.bands.depth.moves = 'left';
+    cfg.bands.height.range = [50, 10];
+    cfg.sliders.width.also[0].measure = { axis: 'y', from: -30 };
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  assert.ok(f.some((l) => l.startsWith("[오류] /bands/width/axis: 'w'를 몰라요. x, y, z 중 하나를 쓰세요.")), r.out);
+  assert.ok(f.some((l) => l.startsWith("[오류] /bands/depth/moves: 'left'를 몰라요. after, both, before 중 하나를 쓰세요.")), r.out);
+  assert.ok(f.some((l) => l.startsWith('[오류] /bands/height/range: [시작, 끝] 숫자 두 개를 시작 ≤ 끝으로 적으세요.')), r.out);
+  assert.ok(f.some((l) => l.startsWith('[오류] /sliders/width/also/0/measure: { "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.')), r.out);
+});
+
+test('따라 바뀌는 치수가 없는 슬라이더를 가리키면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => { cfg.follows.apron.with = ['widht']; }));
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).includes("[오류] /follows/apron/with: 슬라이더 'widht'가 없어요. 있는 슬라이더: width, height, top"), r.out);
 });

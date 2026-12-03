@@ -18,7 +18,7 @@ function boxObj(name, [[x0, y0, z0], [x1, y1, z1]], base) {
   return lines;
 }
 
-function build(dir, id, label, parts) {
+function build(dir, id, label, parts, extra = {}) {
   const lines = [`# 합성 ${label}. make-fixtures.mjs가 만든다.`];
   const config = {
     item: { id, name: label },
@@ -30,6 +30,7 @@ function build(dir, id, label, parts) {
     lines.push(...boxObj(name, box, i * 8));
     config.parts[name] = { role: name, box };
   });
+  Object.assign(config, extra);
   fs.mkdirSync(path.join(dir, 'obj'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'obj', `${id}.obj`), lines.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2) + '\n');
@@ -42,6 +43,34 @@ build(path.join(here, 'table'), 'test-table', '시험용 탁자', [
   ['다리 3', [[-45, 24, 0], [-39, 30, 67]]],
   ['다리 4', [[39, 24, 0], [45, 30, 67]]],
 ]);
+
+// 구간·슬라이더·따라 바뀌는 치수가 있는 탁자. 원본: 폭 900, 깊이 600, 높이 700, 상판 두께 30, 에이프런 780(mm).
+build(path.join(here, 'sized-table'), 'test-sized-table', '치수 조절 탁자', [
+  ['상판', [[-45, -30, 67], [45, 30, 70]]],
+  ['다리 1', [[-45, -30, 0], [-39, -24, 67]]],
+  ['다리 2', [[39, -30, 0], [45, -24, 67]]],
+  ['다리 3', [[-45, 24, 0], [-39, 30, 67]]],
+  ['다리 4', [[39, 24, 0], [45, 30, 67]]],
+  ['에이프런 1', [[-39, -30, 60], [39, -28, 67]]],
+], {
+  bands: {
+    width: { axis: 'x', range: [-30, 30], grow: 'width', moves: 'both', label: '상판·에이프런 가운데' },
+    depth: { axis: 'y', range: [-20, 20], grow: 'depth', moves: 'both', label: '상판 깊이 가운데' },
+    height: { axis: 'z', range: [10, 50], grow: 'height', moves: 'after', label: '다리 가운데' },
+    top: { axis: 'z', range: [68, 69], grow: 'top', moves: 'after', label: '상판 두께 가운데' },
+  },
+  sliders: {
+    width: {
+      label: '폭·깊이', measure: { axis: 'x', from: -45, to: 45 }, adjust: 'width',
+      also: [{ measure: { axis: 'y', from: -30, to: 30 }, adjust: 'depth' }], min: 600, max: 1400, step: 10,
+    },
+    height: { label: '높이', measure: { axis: 'z', from: 0, to: 70 }, adjust: 'height', min: 500, max: 900, step: 10 },
+    top: { label: '상판 두께', measure: { axis: 'z', from: 67, to: 70 }, adjust: 'top', min: 20, max: 60, step: 1 },
+  },
+  follows: {
+    apron: { label: '에이프런 길이', measure: { axis: 'x', from: -39, to: 39 }, with: ['width'] },
+  },
+});
 
 build(path.join(here, 'chair'), 'test-chair', '시험용 의자', [
   ['좌판', [[-20, -20, 40], [20, 20, 44]]],

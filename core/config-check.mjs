@@ -1,8 +1,9 @@
 // 설정 JSON 검사기. 결과는 [{ level: '오류'|'알림', path, msg }].
 // path는 JSON 포인터(/parts/다리 1/box)이고 msg는 사람이 바로 고칠 수 있는 한 문장이다.
 import { boxOf } from './obj.mjs';
+import { AXES, MOVES, UNIT_MM, measure, solve } from './engine.mjs';
 
-const UNITS = ['mm', 'cm', 'm'];
+const UNITS = Object.keys(UNIT_MM);
 const BOX_TOLERANCE = 0.005;
 
 export const esc = (s) => String(s).replace(/~/g, '~0').replace(/\//g, '~1');
@@ -94,6 +95,8 @@ export function checkConfig(config, model) {
     }
   }
 
+  checkBands(config, model, err);
+
   // marks: 가리키는 경로가 있어야 한다
   if (config.marks !== undefined) {
     if (!isObj(config.marks)) err('/marks', '경로를 키로 하는 { } 객체여야 해요.');
@@ -111,6 +114,108 @@ export function checkConfig(config, model) {
     }
   }
   return out;
+}
+
+const MEASURE_SHAPE = '{ "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.';
+
+// 늘이는 구간, 슬라이더, 따라 바뀌는 치수
+function checkBands(config, model, err) {
+  const axisNames = Object.keys(AXES).join(', ');
+  const isMeasure = (m) => isObj(m) && m.axis in AXES && Number.isFinite(m.from) && Number.isFinite(m.to);
+  let broken = false; // 모양이 틀린 곳이 있으면 풀이 검사는 건너뛴다
+  const bad = (at, msg) => { err(at, msg); broken = true; };
+
+  // 구간
+  const grows = new Map(); // grow 이름 → 처음 쓴 구간 id
+  const bands = config.bands;
+  if (bands !== undefined && !isObj(bands)) bad('/bands', '구간 id를 키로 하는 { } 객체여야 해요.');
+  for (const [id, b] of Object.entries(isObj(bands) ? bands : {})) {
+    const at = '/bands/' + esc(id);
+    if (!isObj(b)) { bad(at, '{ "axis", "range", "grow", "moves", "label" } 모양으로 적으세요.'); continue; }
+    if (!(b.axis in AXES)) bad(at + '/axis', `'${b.axis ?? ''}'를 몰라요. ${axisNames} 중 하나를 쓰세요.`);
+    const r = b.range;
+    const rangeOk = Array.isArray(r) && r.length === 2 && r.every(Number.isFinite) && r[0] <= r[1];
+    if (!rangeOk) bad(at + '/range', '[시작, 끝] 숫자 두 개를 시작 ≤ 끝으로 적으세요.');
+    if (typeof b.grow !== 'string' || !b.grow) bad(at + '/grow', '늘이는 양의 이름이 없어요. 추가하세요.');
+    else if (!grows.has(b.grow)) grows.set(b.grow, id);
+    if (!(b.moves in MOVES)) bad(at + '/moves', `'${b.moves ?? ''}'를 몰라요. ${Object.keys(MOVES).join(', ')} 중 하나를 쓰세요.`);
+    if (!b.label) err(at + '/label', '한계의 원인으로 보일 이름이 없어요. 추가하세요.');
+
+    // 폭 0 구간은 면이 지나지 않는 빈 곳에만 둔다
+    if (model && rangeOk && r[0] === r[1] && b.axis in AXES) {
+      const a = AXES[b.axis];
+      const hit = model.parts.filter((p) => crossesPlane(p.positions, a, r[0]));
+      if (hit.length) {
+        err(at + '/range', `폭 0 구간(${b.axis}=${r[0]})이 면이 지나는 곳에 있어요(파츠 ${hit.map((p) => (p.name ? `'${p.name}'` : '이름 없는 그룹')).join(', ')}). 파츠 사이 빈 곳으로 옮기거나 구간에 폭을 주세요.`);
+      }
+    }
+  }
+
+  // 슬라이더
+  const sliders = config.sliders;
+  if (sliders !== undefined && !isObj(sliders)) bad('/sliders', '슬라이더 id를 키로 하는 { } 객체여야 해요.');
+  const adjusted = new Map(); // 늘이는 양 → 쓰는 슬라이더 경로
+  const pending = []; // 모양이 맞는 { at, measure, adjust }: 잰 치수가 바뀌는지 본다
+  for (const [id, s] of Object.entries(isObj(sliders) ? sliders : {})) {
+    const at = '/sliders/' + esc(id);
+    if (!isObj(s)) { bad(at, '{ "label", "measure", "adjust" } 모양으로 적으세요.'); continue; }
+    if (!s.label) err(at + '/label', '슬라이더 이름이 없어요. 추가하세요.');
+    if (s.also !== undefined && !Array.isArray(s.also)) bad(at + '/also', '[{ "measure": ..., "adjust": ... }] 목록으로 적으세요.');
+    const entries = [[at, s], ...(Array.isArray(s.also) ? s.also.map((o, j) => [`${at}/also/${j}`, o]) : [])];
+    for (const [p, o] of entries) {
+      if (!isObj(o)) { bad(p, '{ "measure": ..., "adjust": ... } 모양으로 적으세요.'); continue; }
+      if (!isMeasure(o.measure)) bad(p + '/measure', MEASURE_SHAPE);
+      if (!grows.has(o.adjust)) {
+        bad(p + '/adjust', `'${o.adjust ?? ''}'만큼 늘어나는 구간이 없어요. 있는 이름을 쓰세요: ${[...grows.keys()].join(', ')}`);
+        continue;
+      }
+      if (adjusted.has(o.adjust)) bad(p + '/adjust', `늘이는 양 '${o.adjust}'를 ${adjusted.get(o.adjust)}도 써요. 슬라이더마다 다른 양을 쓰세요.`);
+      else adjusted.set(o.adjust, p);
+      if (isMeasure(o.measure)) pending.push({ at: p, measure: o.measure, adjust: o.adjust });
+    }
+  }
+  for (const [g, id] of grows) {
+    if (!adjusted.has(g)) bad(`/bands/${esc(id)}/grow`, `'${g}'을 조절하는 슬라이더가 없어요. 슬라이더의 adjust에 넣거나 구간을 지우세요.`);
+  }
+
+  // 따라 바뀌는 치수
+  const follows = config.follows;
+  if (follows !== undefined && !isObj(follows)) err('/follows', '치수 id를 키로 하는 { } 객체여야 해요.');
+  for (const [id, f] of Object.entries(isObj(follows) ? follows : {})) {
+    const at = '/follows/' + esc(id);
+    if (!isObj(f)) { err(at, '{ "label", "measure", "with" } 모양으로 적으세요.'); continue; }
+    if (!f.label) err(at + '/label', '치수 이름이 없어요. 추가하세요.');
+    if (!isMeasure(f.measure)) err(at + '/measure', MEASURE_SHAPE);
+    if (f.with !== undefined) {
+      const ids = isObj(sliders) ? Object.keys(sliders) : [];
+      if (!Array.isArray(f.with)) err(at + '/with', '따르는 슬라이더 id 목록으로 적으세요.');
+      else for (const w of f.with) if (!ids.includes(w)) err(at + '/with', `슬라이더 '${w}'가 없어요. 있는 슬라이더: ${ids.join(', ')}`);
+    }
+  }
+
+  // 풀이: 모양이 모두 맞을 때만 본다
+  if (broken) return;
+  let dead = false;
+  for (const { at, measure: m, adjust } of pending) {
+    if (Math.abs(measure(config, m, { [adjust]: 1 }) - measure(config, m)) < 1e-9) {
+      err(at + '/measure', `'${adjust}'을 늘여도 잰 치수가 안 바뀌어요. 재는 곳이나 구간을 고치세요.`);
+      dead = true;
+    }
+  }
+  if (!dead && pending.length && !solve(config).ok) {
+    err('/sliders', '슬라이더끼리 같은 치수를 정해서 풀 수 없어요. 겹치는 슬라이더를 합치거나 재는 곳을 고치세요.');
+  }
+}
+
+// 삼각형 하나라도 평면(축 a의 값 c)을 지나거나 닿으면 true
+function crossesPlane(positions, a, c) {
+  for (let i = 0; i < positions.length; i += 9) {
+    const v0 = positions[i + a];
+    const v1 = positions[i + 3 + a];
+    const v2 = positions[i + 6 + a];
+    if (Math.min(v0, v1, v2) <= c + BOX_TOLERANCE && Math.max(v0, v1, v2) >= c - BOX_TOLERANCE) return true;
+  }
+  return false;
 }
 
 export const formatFinding = (f) => `[${f.level}] ${f.path}: ${f.msg}`;

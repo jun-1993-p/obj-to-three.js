@@ -4,7 +4,7 @@
 // fetch·모듈·외부 통신을 쓰지 않아 file://과 allow-same-origin 없는 sandbox iframe에서도 열린다.
 // WebGL 2가 없으면 그리지 않고 안내만 보인다(지원하지 않는다).
 // 3D 그리기·시점 조작·변형·한계·되돌리기·치수 이름표 위치는 여기서 하고, 화면은 ott 객체만 쓴다.
-// 아직 없는 것: 분해 배치(setExploded는 상태만 바꾼다, skill-build 11), 통로 보내기·시작값·테마 주소 인자(skill-build 12).
+// 아직 없는 것: 통로 보내기·시작값·테마 주소 인자(skill-build 12).
 (function () {
   'use strict';
   var CONTRACT = 1; // 연결 약속 번호. 같은 번호 안에서는 추가만 하고, 이름을 지우거나 뜻을 바꾸면 올린다.
@@ -136,33 +136,54 @@
     controls.addEventListener('change', render);
     // 사용자가 시점을 움직이면(돌리기·확대·옮기기) 크기·가림 영역이 바뀌어도 거리를 다시 잡지 않는다(시점 처음으로까지).
     var userMoved = false;
-    controls.addEventListener('start', function () { userMoved = true; });
+    controls.addEventListener('start', function () { userMoved = true; camMove = null; });
     var insets = { top: 0, right: 0, bottom: 0, left: 0 };
     var HOME = new THREE.Vector3(0.55, 0.5, 1).normalize();
 
-    function modelBox() {
+    // 조립한 모양의 상자. 파츠 자리(분해로 옮긴 것)는 보지 않는다. local이면 turn 안 좌표(y 위, 정면 회전 전).
+    // 파츠 하나의 형상 상자(turn 안 좌표). root 회전은 90도 단위라 상자가 정확하다.
+    function partBox(m) {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      return m.geometry.boundingBox.clone().applyMatrix4(root.matrix);
+    }
+    function assembledBox(local) {
       turn.updateMatrixWorld(true);
-      return new THREE.Box3().setFromObject(turn);
+      var box = new THREE.Box3();
+      meshes.forEach(function (m) { box.union(partBox(m)); });
+      return local ? box : box.applyMatrix4(turn.matrixWorld);
+    }
+    // 시점이 맞출 상자: 분해 중이면 펼친 배치, 아니면 조립한 모양
+    function viewBox() {
+      if (exploded && layout) return layout.box.clone().applyMatrix4(turn.matrixWorld);
+      return assembledBox(false);
     }
 
-    // 물체 전체가 가림 영역 밖(보이는 곳)에 들어오게 거리를 잡는다. dir이 없으면 지금 방향을 지킨다.
-    function frame(dir) {
-      var box = modelBox();
+    // 상자 전체가 가림 영역 밖(보이는 곳)에 들어오는 카메라 자리 { pos, target, r }. d는 바라보는 쪽에서 카메라 쪽 방향.
+    function aim(box, d) {
       var sphere = box.getBoundingSphere(new THREE.Sphere());
       var r = sphere.radius || 1;
       var W = view.clientWidth || 1, H = view.clientHeight || 1;
       var freeW = Math.max(1, W - insets.left - insets.right), freeH = Math.max(1, H - insets.top - insets.bottom);
       var t = Math.tan((camera.fov * Math.PI) / 360);
       var dist = (r / (t * (Math.min(freeW, freeH) / H))) * 1.08;
-      var d = dir ? dir.clone() : camera.position.clone().sub(controls.target);
       if (d.lengthSq() < 1e-12) d = HOME.clone();
-      d.normalize();
+      return { pos: sphere.center.clone().add(d.clone().normalize().multiplyScalar(dist)), target: sphere.center.clone(), r: r };
+    }
+    // 물체 크기 r에 맞춰 카메라가 그리는 거리(near·far)와 빛 자리를 잡는다.
+    function clipAndLights(r, center) {
       camera.near = r / 100;
       camera.far = r * 200;
-      controls.target.copy(sphere.center);
-      camera.position.copy(sphere.center).add(d.multiplyScalar(dist));
-      key.position.copy(sphere.center).add(new THREE.Vector3(1, 2, 1.5).multiplyScalar(2 * r));
-      fill.position.copy(sphere.center).add(new THREE.Vector3(-1.5, 0.5, -1).multiplyScalar(2 * r));
+      key.position.copy(center).add(new THREE.Vector3(1, 2, 1.5).multiplyScalar(2 * r));
+      fill.position.copy(center).add(new THREE.Vector3(-1.5, 0.5, -1).multiplyScalar(2 * r));
+    }
+
+    // 물체 전체가 보이는 곳에 들어오게 거리를 잡는다. dir이 없으면 지금 방향을 지킨다.
+    function frame(dir) {
+      camMove = null;
+      var a = aim(viewBox(), dir ? dir.clone() : camera.position.clone().sub(controls.target));
+      clipAndLights(a.r, a.target);
+      controls.target.copy(a.target);
+      camera.position.copy(a.pos);
       lens();
       controls.update();
     }
@@ -199,6 +220,7 @@
     var values = copy(original);
     var finish = finishes.length ? finishes[0].id : null;
     var active = null, exploded = false, highlighted = null;
+    var canExplode = meshes.length > 1; // 합쳐진 바디(파츠 하나)는 분해하지 않는다
     var past = [snap()], at = 0;
     var lim = limitsNow();
     var limTimer = null;
@@ -253,8 +275,142 @@
         g.computeBoundingSphere();
         g.computeBoundingBox();
       });
-      var s = modelBox().getSize(new THREE.Vector3()).multiplyScalar(scale || 1);
+      var s = assembledBox(false).getSize(new THREE.Vector3()).multiplyScalar(scale || 1);
       size = { w: r4(s.x), d: r4(s.z), h: r4(s.y) };
+      if (exploded || spread > 0) { spreadOut(); arrange(); } // 분해 중 치수가 바뀌면 다시 펼친다
+      return true;
+    }
+
+    // ---- 분해 ----
+    // 엔진(explodeLayout)이 turn 안 좌표(y 위)의 파츠 상자로 배치를 정하고, 여기서는 그 자리로 옮기고 돌린다.
+    // spread 0(조립)~1(분해)을 약 1.4초 동안 움직이고, 시점도 같은 시간에 위에서 내려다보는 곳으로 옮긴다.
+    var DURATION = 1400;
+    var layout = null; // { parts: [{ c, t, q }](turn 안: 조립한 가운데, 놓일 가운데, 회전), box }
+    var spread = 0, spreadFrom = 0, spreadAt = 0;
+    var camMove = null, savedView = null;
+    var TOP = new THREE.Vector3(0, 1.35, 0.55).normalize(); // 분해 시점 방향(turn 안): 위에서 앞쪽으로 조금
+    var ease = function (k) { return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
+
+    function spreadOut() {
+      var boxes = meshes.map(partBox);
+      var all = assembledBox(true);
+      var cx = (all.min.x + all.max.x) / 2, cz = (all.min.z + all.max.z) / 2, floor = all.min.y;
+      var L = E.explodeLayout(boxes.map(function (b) { var v = b.getSize(new THREE.Vector3()); return [v.x, v.y, v.z]; }));
+      var top = 0;
+      layout = {
+        parts: L.items.map(function (it, i) {
+          top = Math.max(top, it.size[1]);
+          return {
+            c: boxes[i].getCenter(new THREE.Vector3()),
+            t: new THREE.Vector3(cx + it.at[0], floor + it.at[1], cz + it.at[2]),
+            q: new THREE.Quaternion(it.turn[0], it.turn[1], it.turn[2], it.turn[3]),
+          };
+        }),
+      };
+      layout.box = new THREE.Box3(new THREE.Vector3(cx - L.width / 2, floor, cz - L.depth / 2), new THREE.Vector3(cx + L.width / 2, floor + top, cz + L.depth / 2));
+    }
+
+    // 파츠 자리: 조립 가운데 c를 놓일 가운데 t로 옮기며 c 둘레로 돌린다. 메시는 root 안이라 root 회전을 앞뒤로 감싼다.
+    var NO_TURN = new THREE.Quaternion();
+    function arrange() {
+      var k = ease(spread);
+      turn.updateMatrixWorld(true);
+      var rootInv = root.matrix.clone().invert();
+      meshes.forEach(function (m, i) {
+        if (k <= 0 || !layout) {
+          m.position.set(0, 0, 0);
+          m.quaternion.identity();
+          m.scale.set(1, 1, 1);
+          return;
+        }
+        var p = layout.parts[i];
+        var q = NO_TURN.clone().slerp(p.q, k);
+        var at = p.c.clone().lerp(p.t, k);
+        var M = new THREE.Matrix4().makeTranslation(at.x, at.y, at.z)
+          .multiply(new THREE.Matrix4().makeRotationFromQuaternion(q))
+          .multiply(new THREE.Matrix4().makeTranslation(-p.c.x, -p.c.y, -p.c.z))
+          .multiply(root.matrix);
+        rootInv.clone().multiply(M).decompose(m.position, m.quaternion, m.scale);
+      });
+    }
+
+    function moveCamera(to) {
+      camMove = { p0: camera.position.clone(), t0: controls.target.clone(), p1: to.pos.clone(), t1: to.target.clone(), at: performance.now() };
+    }
+    // 그리기 프레임이 멈춰도(숨은 탭·화면 밖 iframe) 정해진 시간 뒤에는 끝 자리에 닿게 한다.
+    var landTimer = null;
+    function landLater() {
+      clearTimeout(landTimer);
+      landTimer = setTimeout(function () {
+        if (animate(performance.now() + DURATION)) render();
+      }, DURATION + 50);
+    }
+    function topDir() {
+      turn.updateMatrixWorld(true);
+      return TOP.clone().applyQuaternion(turn.quaternion);
+    }
+
+    // 한 장면 진행. 움직였으면 true.
+    function animate(now) {
+      var moved = false;
+      var goal = exploded ? 1 : 0;
+      if (spread !== goal) {
+        var k = Math.min(1, (now - spreadAt) / DURATION);
+        spread = k >= 1 ? goal : spreadFrom + (goal - spreadFrom) * k;
+        arrange();
+        if (spread === 0) updateDims(); // 다 조립하면 치수선을 다시 보인다
+        moved = true;
+      }
+      if (camMove) {
+        var c = ease(Math.min(1, (now - camMove.at) / DURATION));
+        camera.position.lerpVectors(camMove.p0, camMove.p1, c);
+        controls.target.lerpVectors(camMove.t0, camMove.t1, c);
+        camera.lookAt(controls.target);
+        if (c >= 1) camMove = null;
+        moved = true;
+      }
+      return moved;
+    }
+
+    // 알림을 잠깐 보인다(view 안 .ott-notice[data-ott-brief], 약 3초, 3D 조작을 막지 않는다). 같은 알림은 하나만 둔다.
+    var flashEl = null, flashTimer = null;
+    function flash(text) {
+      if (!flashEl) {
+        flashEl = document.createElement('div');
+        flashEl.className = 'ott-notice';
+        flashEl.setAttribute('data-ott-brief', '');
+        flashEl.setAttribute('role', 'status');
+        flashEl.style.pointerEvents = 'none';
+      }
+      flashEl.textContent = text;
+      view.appendChild(flashEl);
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(function () { flashEl.remove(); }, 3000);
+    }
+
+    function setExploded(on) {
+      on = !!on;
+      if (on && !canExplode) {
+        flash('파츠가 하나뿐이라 분해할 수 없어요. 파츠별로 보려면 OBJ의 그룹을 나눠 다시 내보내세요.');
+        return false;
+      }
+      if (on === exploded) return false;
+      exploded = on;
+      spreadFrom = spread;
+      spreadAt = performance.now();
+      if (on) {
+        if (!camMove) savedView = { pos: camera.position.clone(), target: controls.target.clone() };
+        spreadOut();
+        var to = aim(viewBox(), topDir());
+        // 옮기는 동안 조립한 모양과 펼친 배치가 둘 다 잘리지 않게 큰 쪽(지금 far는 조립한 크기의 200배)에 맞춘다
+        clipAndLights(Math.max(to.r, camera.far / 200), to.target);
+        camera.updateProjectionMatrix();
+        moveCamera(to);
+      } else {
+        moveCamera(savedView || aim(assembledBox(false), HOME));
+      }
+      landLater();
+      emit();
       return true;
     }
 
@@ -304,6 +460,7 @@
         highlight: highlighted,
         active: active,
         exploded: exploded,
+        canExplode: canExplode,
         canUndo: at > 0,
         canRedo: at < past.length - 1,
         fullscreen: !!document.fullscreenElement,
@@ -392,7 +549,7 @@
       return el;
     }
     function shown(d, st) {
-      if (exploded) return false;
+      if (exploded || spread > 0) return false;
       if (typeof dimOpt.show === 'function') {
         try { return !!dimOpt.show(d, st); } catch (e) { console.error('[ott] dimensions show: ' + e.message); return false; }
       }
@@ -402,7 +559,7 @@
     // 치수선 자리(월드 좌표, y 위). 전체 치수는 아래 앞(폭)·아래 오른쪽(깊이)·왼쪽 앞(높이) 모서리 바깥,
     // 슬라이더 치수는 잰 곳의 두 끝을 그 축 방향으로 두고 위 앞·위 오른쪽·오른쪽 앞 모서리 바깥에 둔다.
     function placeDims() {
-      var B = modelBox();
+      var B = assembledBox(false);
       var m = B.getSize(new THREE.Vector3()).length() * 0.04 || 1;
       var lo = B.min, hi = B.max, V = function (x, y, z) { return new THREE.Vector3(x, y, z); };
       dimEnds['size.w'] = [V(lo.x, lo.y, hi.z + m), V(hi.x, lo.y, hi.z + m)];
@@ -526,8 +683,12 @@
       // 버튼 동작
       undo: function () { return travel(-1); },
       redo: function () { return travel(1); },
-      resetView: function () { userMoved = false; frame(HOME); render(); },
-      setExploded: function (on) { exploded = !!on; emit(); },
+      resetView: function () {
+        userMoved = false;
+        frame(exploded ? topDir() : HOME);
+        render();
+      },
+      setExploded: setExploded,
       fullscreen: function () {
         var d = document;
         var p = d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen();
@@ -557,15 +718,17 @@
 
     document.addEventListener('fullscreenchange', emit);
     // 크기·가림 영역이 바뀌면: 사용자가 시점을 움직이기 전에는 물체가 보이는 곳에 다시 맞추고, 그 뒤에는 시야만 고친다.
+    // 분해·조립으로 시점이 옮겨 가는 중이면 그 이동을 끊지 않고 시야만 고친다.
     function refit() {
-      if (userMoved) lens();
+      if (userMoved || camMove) lens();
       else frame();
       render();
     }
     if (window.ResizeObserver) new ResizeObserver(refit).observe(view);
     else window.addEventListener('resize', refit);
-    (function loop() {
-      if (controls.update()) render();
+    (function loop(now) {
+      var moved = animate(now || performance.now());
+      if (controls.update() || moved) render();
       requestAnimationFrame(loop);
     })();
     apply();

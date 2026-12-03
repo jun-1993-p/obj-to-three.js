@@ -32,7 +32,7 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 | | `highlight(name \| null)` | 파츠(원래 이름) 하나를 강조한다. |
 | 버튼 동작 | `undo()`, `redo()` | 되돌리기·다시 하기. 움직였으면 `true`. |
 | | `resetView()` | 시점을 처음으로. |
-| | `setExploded(on)` | 분해 상태. 분해 중엔 치수선이 숨는다. 파츠 배치는 skill-build 11. |
+| | `setExploded(on)` | 분해(`true`)·조립(`false`). 바뀌었으면 `true`. 아래 '분해'. |
 | | `fullscreen()` | 전체 화면 켜기·끄기(문서 전체). |
 | | `share()`, `submit()` | 지금 값의 payload `{ itemId, unit, values, finish, size }`를 돌려준다. 통로로 보내는 것은 skill-build 12. `submit()`은 설정에서 끈 경우 `null`. |
 | 3D | `setInsets({ top, right, bottom, left })` | 화면이 3D를 덮는 폭(px). 물체가 덮이지 않은 곳 가운데에 오게 시야를 민다. 사용자가 시점을 움직인 뒤에는 거리를 다시 잡지 않는다(`resetView`까지). |
@@ -57,7 +57,7 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
   size: { w, d, h },     // 전체 치수(폭·깊이·높이, 화면 기준 x·z·y)
   finishes: [{ id, label, color }], finish,   // 마감이 없으면 [] 과 null. 설정은 finishes: [{ id, label, color?, roughness?, metalness? }]
   parts: [{ name, role }], highlight,
-  active, exploded, canUndo, canRedo, fullscreen,
+  active, exploded, canExplode, canUndo, canRedo, fullscreen,   // canExplode: 파츠가 둘 이상일 때만 true
   options: { partList, submit },               // 설정 screen.partList(기본 false), screen.submit(기본 true)
 }
 ```
@@ -74,6 +74,14 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 - `onClick(d, state)`: 누를 때. 없으면 슬라이더 이름표는 `setActive`.
 - 이름표는 `<button class="ott-dim" data-ott-dim="<id>">`이고 `.ott-dims` 층 안에 있다.
 
+### 분해
+
+- 분해하면 파츠마다 가장 납작하게 눕는 방향(상자의 가장 얇은 축이 위)으로 돌려 바닥에 겹치지 않게 늘어놓고, 시점을 위에서 내려다보는 곳으로 옮긴다(약 1.4초). 배치는 엔진의 `explodeLayout`이 정하고 같은 모델·값이면 같은 배치다. 비스듬하거나 굽은 파츠도 상자로만 본다.
+- 조립하면 파츠와 시점이 분해 직전 자리로 돌아온다. 치수선은 분해하는 순간 숨고 조립이 끝나면 다시 보인다.
+- 분해 중 값을 바꾸면 바뀐 모양으로 다시 늘어놓는다(시점은 그대로). `size`는 늘 조립한 모양의 치수다. `resetView()`는 분해 중이면 위에서 내려다보는 시점으로 간다.
+- 파츠가 하나(합쳐진 바디)면 `setExploded(true)`는 `false`를 돌려주고 아무것도 옮기지 않으며, 고정 코드가 view 안에 잠깐(약 3초) `.ott-notice[data-ott-brief]` 알림을 보인다. 화면은 `canExplode`로 버튼 모양을 정한다. (skill-build 10의 `setExploded`는 상태만 바꾸고 배치가 없었으므로 이 거절은 뜻 변경이 아니라 첫 정의로 보고 번호를 올리지 않았다.)
+- 그리기 프레임이 멈춘 곳(숨은 탭 등)에서도 약 1.4초 뒤에는 끝 자리에 닿는다.
+
 ## 화면이 지킬 것
 
 - 값을 보여 주는 곳에 `data-ott-value="<슬라이더 id>"`를 붙인다(`ott-review`가 비교한다).
@@ -82,4 +90,4 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 
 ## 번호 규칙
 
-같은 번호 안에서는 추가만 한다. 이름을 지우거나 뜻을 바꾸면 번호를 올린다. `ott-` 클래스(`.ott-dim`, `.ott-dims`, `.ott-notice`)와 `data-ott-dim` 속성도 약속에 들어간다. `ott.three`는 보장하지 않는다.
+같은 번호 안에서는 추가만 한다. 이름을 지우거나 뜻을 바꾸면 번호를 올린다. `ott-` 클래스(`.ott-dim`, `.ott-dims`, `.ott-notice`)와 `data-ott-dim`·`data-ott-brief` 속성도 약속에 들어간다. `.ott-notice`는 멈출 때의 안내(view를 덮어도 된다), `.ott-notice[data-ott-brief]`는 잠깐 보이는 알림(덮지 않게 둔다)이다. `ott.three`는 보장하지 않는다.

@@ -119,7 +119,7 @@ const PROBE_TAIL = `
 })();
 `;
 
-async function runProbe(dir, body, [w, h] = [1280, 800]) {
+async function runProbe(dir, body, [w, h] = [1280, 800], budget = 6000) {
   const lib = path.join(dir, 'lib');
   fs.writeFileSync(path.join(lib, 'probe.js'), PROBE_HEAD + body + PROBE_TAIL);
   const index = path.join(lib, 'index.html');
@@ -128,7 +128,7 @@ async function runProbe(dir, body, [w, h] = [1280, 800]) {
 <iframe src="lib/index.html" style="border:0;display:block;width:${w}px;height:${h}px"></iframe><pre id="out"></pre>
 <script>addEventListener('message', function (e) { if (e.data && e.data.probe) document.getElementById('out').textContent = e.data.probe; });</script>
 </body></html>`);
-  const html = await dumpDom(fileUrl(path.join(dir, 'host.html')), [Math.max(w, 500), h + 40]);
+  const html = await dumpDom(fileUrl(path.join(dir, 'host.html')), [Math.max(w, 500), h + 40], budget);
   const m = /<pre id="out">([A-Za-z0-9+/=]*)<\/pre>/.exec(html);
   assert.ok(m && m[1], '프로브 결과가 없어요(페이지가 멈췄을 수 있어요)');
   return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
@@ -263,4 +263,101 @@ test('브라우저: 화면이 더 높은 약속 번호를 요구하면 알리고
   assert.equal(out.notice.length, 1);
   // 화면에 <meta charset>가 없어도 고정 코드의 안내는 깨지지 않는다
   assert.match(out.notice[0], /연결 약속 2.*고정 코드는 1/);
+});
+
+// ---- 분해(skill-build 11) ----
+// 화면이 ott를 window에 두어 프로브가 3D(ott.three)를 읽게 한다. 정면을 90도 돌려 위 축·정면 회전을 거쳐도 맞는지 본다.
+const EXPLODE_SCREEN = {
+  'screen/index.html': '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="v" style="width:100vw;height:100vh"></div>\n<!-- ott:core -->\n<script src="mine.js"></script></body></html>\n',
+  'screen/mine.js': 'window.ott = OTT.start({ contract: 1, view: document.getElementById("v") });\n',
+};
+const EXPLODE_PROBE = `
+  var ott = window.ott, T = ott.three.THREE;
+  var meshes = [];
+  ott.three.scene.traverse(function (o) { if (o.isMesh) meshes.push(o); });
+  var boxes = function () {
+    return meshes.map(function (m) { var b = new T.Box3().setFromObject(m, true); return { name: m.name, min: b.min.toArray(), max: b.max.toArray() }; });
+  };
+  var cam = function () {
+    var dir = new T.Vector3(); ott.three.camera.getWorldDirection(dir);
+    return { pos: ott.three.camera.position.toArray(), dir: dir.toArray() };
+  };
+  var shownDims = function () { return [].slice.call(document.querySelectorAll('.ott-dim')).filter(function (e) { return !e.hidden; }).length; };
+`;
+const close = (a, b, eps) => a.every((v, i) => Math.abs(v - b[i]) < eps);
+function apartOnFloor(boxes, msg) {
+  const floor = Math.min(...boxes.map((b) => b.min[1]));
+  for (const b of boxes) assert.ok(Math.abs(b.min[1] - floor) < 1e-3, `${msg}: ${b.name}가 바닥에 놓이지 않았어요`);
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [p, q] = [boxes[i], boxes[j]];
+      const apart = [0, 2].some((a) => p.max[a] <= q.min[a] + 1e-3 || q.max[a] <= p.min[a] + 1e-3);
+      assert.ok(apart, `${msg}: ${p.name}와 ${q.name}가 겹쳐요`);
+    }
+  }
+}
+
+test('브라우저: 분해는 파츠를 바닥에 겹치지 않게 펼치고 위에서 내려다보며, 조립하면 파츠와 시점이 돌아온다', { skip: noBrowser }, async () => {
+  const dir = project('sized-table', (c) => { c.cfg.model.front = 90; Object.assign(c.files, EXPLODE_SCREEN); });
+  assert.equal(ott('build', dir).status, 0);
+  const out = await runProbe(dir, EXPLODE_PROBE + `
+    out.canExplode = ott.state().canExplode;
+    out.before = { boxes: boxes(), cam: cam(), dims: shownDims() };
+    out.result = ott.setExploded(true);
+    out.stateOn = ott.state().exploded;
+    await sleep(1700);
+    out.flat = { boxes: boxes(), cam: cam(), dims: shownDims() };
+    ott.set('width', 1300);
+    ott.commit();
+    await sleep(200);
+    out.wider = { boxes: boxes(), size: ott.state().size };
+    ott.undo();
+    await sleep(100);
+    ott.setExploded(false);
+    out.stateOff = ott.state().exploded;
+    await sleep(1700);
+    out.after = { boxes: boxes(), cam: cam(), dims: shownDims() };
+  `, [1280, 800], 12000);
+  assert.deepEqual(out.errors, []);
+  assert.equal(out.canExplode, true);
+  assert.equal(out.result, true);
+  assert.equal(out.stateOn, true);
+  assert.equal(out.stateOff, false);
+  // 펼친 뒤: 바닥에 겹치지 않고, 치수선이 숨고, 시점이 위에서 내려다본다
+  apartOnFloor(out.flat.boxes, '분해');
+  assert.equal(out.before.dims, 3);
+  assert.equal(out.flat.dims, 0);
+  assert.ok(out.flat.cam.dir[1] < -0.7, `위에서 내려다보지 않아요: ${out.flat.cam.dir}`);
+  // 분해 중 치수를 바꾸면 다시 펼친다. 전체 치수는 펼친 자리가 아니라 조립한 모양 기준이다(정면 90도라 폭이 화면 깊이).
+  apartOnFloor(out.wider.boxes, '분해 중 폭 변경');
+  assert.equal(out.wider.size.d, 1300);
+  assert.notDeepEqual(out.wider.boxes, out.flat.boxes);
+  // 조립하면 파츠와 시점이 돌아오고 치수선이 다시 보인다
+  out.before.boxes.forEach((b, i) => {
+    assert.ok(close(b.min, out.after.boxes[i].min, 1e-3) && close(b.max, out.after.boxes[i].max, 1e-3), `${b.name}가 제자리로 돌아오지 않았어요`);
+  });
+  assert.ok(close(out.before.cam.pos, out.after.cam.pos, 1e-3), '시점이 돌아오지 않았어요');
+  assert.equal(out.after.dims, 3);
+});
+
+test('브라우저: 합쳐진 바디(파츠 하나)에서는 분해 버튼이 알림과 함께 동작을 막는다', { skip: noBrowser }, async () => {
+  const dir = project('irregular/single-group');
+  assert.equal(ott('build', dir).status, 0);
+  const out = await runProbe(dir, `
+    var b = q('#menu [aria-label="분해"]');
+    out.disabledLook = b.getAttribute('aria-disabled');
+    b.click();
+    await sleep(150);
+    out.notice = [].slice.call(document.querySelectorAll('.ott-notice')).map(function (n) { return n.textContent; });
+    out.label = b.getAttribute('aria-label');
+    out.pressed = b.getAttribute('aria-pressed');
+    out.dims = [].slice.call(document.querySelectorAll('.ott-dim')).filter(function (e) { return !e.hidden; }).length;
+  `);
+  assert.deepEqual(out.errors, []);
+  assert.equal(out.disabledLook, 'true');
+  assert.equal(out.notice.length, 1);
+  assert.match(out.notice[0], /파츠가 하나/);
+  assert.equal(out.label, '분해');
+  assert.equal(out.pressed, 'false');
+  assert.equal(out.dims, 3);
 });

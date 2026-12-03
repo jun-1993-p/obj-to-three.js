@@ -244,6 +244,44 @@ export function faceNormals(positions) {
   return out;
 }
 
+// ---- 분해 배치 ----
+// 파츠마다 가장 납작하게 눕는 방향(상자의 가장 얇은 축이 위)으로 돌리고, 긴 쪽을 가로(x)로 두어
+// 바닥(y=0)에 겹치지 않게 줄지어 늘어놓는다. 좌표는 y가 위다. 상자로만 보므로 비스듬하거나 굽은 파츠의 예외 배치는 하지 않는다.
+// sizes: 파츠마다 [x, y, z] 상자 크기. 돌려주는 것: { items: [{ turn: 쿼터니언 [x,y,z,w], size: 돌린 뒤 [x,y,z], at: 놓일 상자 가운데 }],
+//  width, depth }. 배치 전체의 가운데는 x=z=0. 같은 입력에 같은 배치(넓이가 같으면 입력 순서).
+const QUARTER = Math.SQRT1_2;
+const quatMul = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+export function explodeLayout(sizes) {
+  const items = sizes.map(([x, y, z], i) => {
+    let turn = [0, 0, 0, 1];
+    if (x < y && x <= z) { turn = [0, 0, QUARTER, QUARTER]; [x, y] = [y, x]; } // z축 둘레 90도: x가 위로
+    else if (z < y) { turn = [QUARTER, 0, 0, QUARTER]; [y, z] = [z, y]; } // x축 둘레 90도: z가 위로
+    if (z > x) { turn = quatMul([0, QUARTER, 0, QUARTER], turn); [x, z] = [z, x]; } // y축 둘레 90도: 긴 쪽을 가로로
+    return { i, turn, size: [x, y, z] };
+  });
+  const order = items.slice().sort((p, q) => q.size[0] * q.size[2] - p.size[0] * p.size[2] || p.i - q.i);
+  const biggest = Math.max(0, ...items.map((it) => Math.max(...it.size)));
+  const gap = biggest * 0.06 || 1;
+  const area = order.reduce((n, it) => n + (it.size[0] + gap) * (it.size[2] + gap), 0);
+  const rowMax = Math.max(...order.map((it) => it.size[0]), Math.sqrt(area) * 1.4);
+  let x = 0, z = 0, row = 0, width = 0;
+  for (const it of order) {
+    if (x > 0 && x + it.size[0] > rowMax) { x = 0; z += row + gap; row = 0; }
+    it.at = [x + it.size[0] / 2, it.size[1] / 2, z + it.size[2] / 2];
+    x += it.size[0] + gap;
+    row = Math.max(row, it.size[2]);
+    width = Math.max(width, x - gap);
+  }
+  const depth = z + row;
+  for (const it of items) { it.at[0] -= width / 2; it.at[2] -= depth / 2; }
+  return { items: items.map(({ turn, size, at }) => ({ turn, size, at })), width, depth };
+}
+
 // ---- 확장 변형·확장 검사(ADR-0001) ----
 // 확장 파일(ext/<이름>.js)은 classic 스크립트로 OTT.extension(def)를 한 번 부른다. 엔진은 그 def를
 // { [설정의 file]: def } 묶음(exts)으로 받는다. Node에서는 ext-load.mjs가 읽는다.

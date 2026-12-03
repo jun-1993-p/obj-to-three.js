@@ -34,6 +34,7 @@ h1, h2, p { margin: 0; }
 #menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); }
 #menu button[aria-pressed="true"] { color: var(--accent); }
 #menu button:disabled { opacity: .3; cursor: default; }
+#menu button[aria-disabled="true"] { opacity: .3; cursor: not-allowed; }
 #menu svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #menu .only-narrow { display: none; }
 
@@ -83,6 +84,11 @@ h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 }
 .ott-dim[data-active] { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 .ott-notice { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: 10; }
+/* 잠깐 보이는 알림(예: 파츠가 하나라 분해할 수 없음). 3D를 덮지 않고 위 가운데에 뜬다. */
+.ott-notice[data-ott-brief] {
+  inset: 16px auto auto 50%; transform: translateX(-50%); display: block; max-width: min(420px, calc(100% - 32px));
+  padding: 8px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px;
+}
 
 /* 좁은 화면: 버튼은 왼쪽 위 가로줄, 패널은 아래 */
 @media (max-width: 720px) {

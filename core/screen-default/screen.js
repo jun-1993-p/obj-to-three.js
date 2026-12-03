@@ -112,9 +112,11 @@
     parts.forEach(function (p) { p.b.setAttribute('aria-pressed', String(st.highlight === p.name)); });
     bUndo.disabled = !st.canUndo;
     bRedo.disabled = !st.canRedo;
+    // 파츠가 하나면 쓸 수 없는 모양으로 두되 누를 수는 있다(누르면 고정 코드가 알린다)
     bExplode.setAttribute('aria-pressed', String(st.exploded));
-    bExplode.title = st.exploded ? '조립' : '분해';
-    bExplode.setAttribute('aria-label', bExplode.title);
+    bExplode.setAttribute('aria-disabled', String(!st.canExplode));
+    bExplode.setAttribute('aria-label', st.exploded ? '조립' : '분해');
+    bExplode.title = st.canExplode ? bExplode.getAttribute('aria-label') : '분해(파츠가 하나라 쓸 수 없어요)';
     bFull.setAttribute('aria-pressed', String(st.fullscreen));
   });
 

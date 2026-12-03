@@ -1,4 +1,4 @@
-// engine.mjs sha256 e13ccb1d112b1d7f4d4ba7962ec930d78edcf8bb2e6a4e1c9ec8b621d31a534e
+// engine.mjs sha256 1a55a8b9a22afc5e73cc36d07e8e082d4a1c0437d5c7b99f19765d82f036b671
 // build/bundle.mjs로 만든 브라우저용 엔진, 손으로 고치지 않는다. engine.mjs를 고치면 npm run bundle.
 var OTT_ENGINE = (() => {
   var __defProp = Object.defineProperty;
@@ -34,6 +34,7 @@ var OTT_ENGINE = (() => {
     clampValues: () => clampValues,
     deform: () => deform,
     dimensions: () => dimensions,
+    explodeLayout: () => explodeLayout,
     extensionProblem: () => extensionProblem,
     extensionTrial: () => extensionTrial,
     faceNormals: () => faceNormals,
@@ -231,6 +232,53 @@ var OTT_ENGINE = (() => {
       for (let k = 0; k < 9; k++) out[i + k] = n[k % 3];
     }
     return out;
+  }
+  var QUARTER = Math.SQRT1_2;
+  var quatMul = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+  ];
+  function explodeLayout(sizes) {
+    const items = sizes.map(([x2, y, z2], i) => {
+      let turn = [0, 0, 0, 1];
+      if (x2 < y && x2 <= z2) {
+        turn = [0, 0, QUARTER, QUARTER];
+        [x2, y] = [y, x2];
+      } else if (z2 < y) {
+        turn = [QUARTER, 0, 0, QUARTER];
+        [y, z2] = [z2, y];
+      }
+      if (z2 > x2) {
+        turn = quatMul([0, QUARTER, 0, QUARTER], turn);
+        [x2, z2] = [z2, x2];
+      }
+      return { i, turn, size: [x2, y, z2] };
+    });
+    const order = items.slice().sort((p, q) => q.size[0] * q.size[2] - p.size[0] * p.size[2] || p.i - q.i);
+    const biggest = Math.max(0, ...items.map((it) => Math.max(...it.size)));
+    const gap = biggest * 0.06 || 1;
+    const area = order.reduce((n, it) => n + (it.size[0] + gap) * (it.size[2] + gap), 0);
+    const rowMax = Math.max(...order.map((it) => it.size[0]), Math.sqrt(area) * 1.4);
+    let x = 0, z = 0, row = 0, width = 0;
+    for (const it of order) {
+      if (x > 0 && x + it.size[0] > rowMax) {
+        x = 0;
+        z += row + gap;
+        row = 0;
+      }
+      it.at = [x + it.size[0] / 2, it.size[1] / 2, z + it.size[2] / 2];
+      x += it.size[0] + gap;
+      row = Math.max(row, it.size[2]);
+      width = Math.max(width, x - gap);
+    }
+    const depth = z + row;
+    for (const it of items) {
+      it.at[0] -= width / 2;
+      it.at[2] -= depth / 2;
+    }
+    return { items: items.map(({ turn, size, at }) => ({ turn, size, at })), width, depth };
   }
   var EXTENSION_CONTRACT = 1;
   var EXTENSION_FILE = /^ext\/[A-Za-z0-9_-]+\.js$/;

@@ -4,12 +4,12 @@
 
 **Blocked by:** 03 구간과 슬라이더 풀이
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 번들 한 파일이 CDN 없이 `file://`과 `allow-same-origin` 없는 sandbox iframe에서 모두 열린다.
-- [ ] `model.js`는 `window.OTT_MODEL`을 설정하는 classic 스크립트이고 좌표가 소수 둘째 자리로 반올림되며 파서 버전이 적힌다.
-- [ ] `lib/`만 복사해 다른 곳에서 열어도 동작하고 Node 스크립트는 `lib/`에 없다.
-- [ ] `lib/`에 기록된 `core/` 해시와 현재 `core/`가 다르면 `check`가 "다시 구현하세요" 알림만 낸다.
-- [ ] OBJ 해시가 `config.json`과 다르면 조립을 멈추고 `ott-setup`을 안내한다.
-- [ ] 헤드리스 브라우저가 있을 때 첫 화면 스크린샷이 비어 있지 않음을 확인하는 시험(없으면 건너뜀)이 있다.
-- [ ] 조명·색이 r187 기준으로 재조정되고 WebGL 2 없는 환경은 지원하지 않는다는 점이 문서에 적힌다.
+- [x] 번들 한 파일이 CDN 없이 `file://`과 `allow-same-origin` 없는 sandbox iframe에서 모두 열린다.
+- [x] `model.js`는 `window.OTT_MODEL`을 설정하는 classic 스크립트이고 좌표가 소수 둘째 자리로 반올림되며 파서 버전이 적힌다.
+- [x] `lib/`만 복사해 다른 곳에서 열어도 동작하고 Node 스크립트는 `lib/`에 없다.
+- [x] `lib/`에 기록된 `core/` 해시와 현재 `core/`가 다르면 `check`가 "다시 구현하세요" 알림만 낸다.
+- [x] OBJ 해시가 `config.json`과 다르면 조립을 멈추고 `ott-setup`을 안내한다.
+- [x] 헤드리스 브라우저가 있을 때 첫 화면 스크린샷이 비어 있지 않음을 확인하는 시험(없으면 건너뜀)이 있다.
+- [x] 조명·색이 r187 기준으로 재조정되고 WebGL 2 없는 환경은 지원하지 않는다는 점이 문서에 적힌다.

@@ -155,7 +155,7 @@ Status: ready-for-agent
 - 기본 레이아웃은 `screen/`이 없을 때만 복사한다(원본: 전역 `~/.ott/screen/`이 있고 약속 번호가 같으면 그것, 아니면 스킬 기본값). 고정 코드를 갱신해도 `screen/`은 건드리지 않는다.
 
 ### 실행 환경
-- 고정 스크립트는 Node.js 20 이상 하나, `npm install` 없음, Node 내장 모듈만. 진입점 `node core/ott.mjs <명령>`. 하위 명령은 최소로 `check`(설정 JSON 검사기), `spec`(`spec.md`의 표·설정 블록 생성), `review`(실행 비교), `embed`(붙이기 마법사)로 둔다. 그 밖에 필요한 일은 열린 결정(Further Notes)이다.
+- 고정 스크립트는 Node.js 20 이상 하나, `npm install` 없음, Node 내장 모듈만. 진입점 `node core/ott.mjs <명령>`. 하위 명령은 최소로 `check`(설정 JSON 검사기), `spec`(`spec.md`의 표·설정 블록 생성), `review`(실행 비교), `build`(`lib/` 조립, skill-build 09), `embed`(붙이기 마법사)로 둔다. 그 밖에 필요한 일은 열린 결정(Further Notes)이다.
 - 출력 문장은 `[오류|알림] /JSON 경로: 무엇이 틀렸는지. 어떻게 고치는지.` 한 형식이다. 오류는 구현을 막고 알림은 막지 않는다.
 - 값·형상 비교는 Node 엔진에서 돌고, 화면 확인만 헤드리스 Chrome/Edge가 있을 때 한다. 대체 환경은 두지 않는다.
 - three.js는 r187로 고정해 esbuild로 단일 미니파이 IIFE 한 파일로 번들해 스킬에 동봉한다(AI는 빌드 없이 복사만). WebGL 2 필수, 조명·색은 새 버전에 맞춰 조정한다. 번들은 이 저장소의 빌드 단계로 만든다.
@@ -247,6 +247,7 @@ Status: ready-for-agent
 - `build`(`model.js` 쓰기·`lib/` 복사), `manifest`(`MANIFEST` 해시), `attr-edit` 굽기를 진입점 하위 명령으로 둘지는 이번에 "하위 명령은 최소로"로 정했다. 위 일들은 `check`·`spec`·`review`·`embed` 안이나 AI 스킬 본문이 맡을지 구현 티켓이 정한다.
 - `config.json` 항목의 정확한 이름·필수 여부, `done`의 값, `ott.share`·`ott.submit` 등 연결 약속 함수 이름·값 형태, `attr-edit` 결과의 `op` 이름.
 - (확정, skill-build 06) 확장 계약 약속 1: 설정 `extensions: [{ file, parts?, pairs?, params? }]`. `transform(part, ctx)`의 `part = { name, positions, box }`(면은 `positions`에 삼각형 순서로), `ctx = { values, defaults, params, base, parts }`(`parts`: 이름 → `{ name, positions, box, base }`). 반환은 같은 길이의 새 좌표 배열 또는 `{ vertices, faces: [[i,j,k], …] }`. `overlap(a, b, ctx)`의 `a, b = { name, positions, box }`, `ctx = { values, defaults, params }`, 답은 참/거짓.
+- (확정, skill-build 09) `lib/` 조립은 진입점 하위 명령 `build`(`node core/ott.mjs build`)가 맡는다. OBJ 해시는 `config.json`의 `model.hash`(줄바꿈을 LF로 맞춘 sha256)이고, 만들 때의 `core/` 해시는 `lib/ott-build.json`에 적는다. 설정은 `lib/config.js`(`window.OTT_CONFIG`)로 싣는다. 번들은 `npm run bundle`이 `core/three.min.js`·`core/engine.js`로 만든다. 자세한 것은 `docs/viewer.md`.
 - `config.json`에 형식 번호는 없다(25번)는 결정과 `attr-edit` 결과의 `format` 필드(18번)가 충돌한다. 결과 복사 JSON은 `base` 해시로 충분하므로 `format`을 쓰지 않는 쪽을 권한다.
 - `ott-setup`이 만들 프로젝트 `.gitignore`의 범위. 권장: `core.bak/`만 제외하고 `lib/`를 포함한 나머지는 커밋한다.
 - 기본 레이아웃을 `screen/`으로 복사하는 일을 어느 스킬이 하는지(`ott-setup` 또는 `ott-build`).

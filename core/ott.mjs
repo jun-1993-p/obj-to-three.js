@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // 고정 코드 진입점. 사용법: node core/ott.mjs <명령> [프로젝트 폴더]
 // 명령: check         설정 JSON(config.json)을 OBJ와 맞춰 검사한다. 오류가 있으면 종료 상태 1.
+//                     lib/를 만든 뒤 core/가 바뀌었으면 "다시 구현하세요" 알림을 낸다(review도 같다).
 //       spec          config.json에서 spec.md(구현 명세)의 표·작업 목록·설정 블록을 만든다. AI 문장은 남기고 체크는 비운다.
 //       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
 //       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교. 오류가 있으면 종료 상태 1.
+//       build         설정 검사를 통과하고 OBJ 해시가 config.json(model.hash)과 같으면 lib/를 만든다(lib.mjs).
+//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
@@ -12,6 +15,7 @@ import { loadExtensions } from './ext-load.mjs';
 import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } from './spec.mjs';
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
+import { assembleLib, checkBuildRecord, objHashProblem } from './lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
@@ -54,6 +58,25 @@ function check(dir, { withExtensions = true } = {}) {
   return { findings: [...checkConfig(config, model, exts), ...extra], config, model, exts };
 }
 
+// lib/ 조립. 설정 검사 오류나 OBJ 해시 어긋남이 있으면 lib/를 건드리지 않는다.
+function build(dir) {
+  const { findings, config, model } = check(dir);
+  const out = [...findings];
+  if (!findings.some((f) => f.level === '오류')) {
+    const problem = objHashProblem(dir, config);
+    if (problem) out.push(problem);
+  }
+  if (out.some((f) => f.level === '오류')) {
+    report(out);
+    console.log('오류 때문에 lib/를 만들지 않았어요.');
+    return 1;
+  }
+  out.push(...assembleLib(dir, config, model));
+  const errors = report(out);
+  console.log('lib/를 만들었어요.');
+  return errors;
+}
+
 // 실행 비교: 설정 검사 → (오류가 없으면) 슬라이더 값·형상 점검 → 고정 코드 MANIFEST 비교.
 // 화면(브라우저) 확인은 여기서 하지 않는다.
 function reviewCmd(dir) {
@@ -66,7 +89,7 @@ function reviewCmd(dir) {
     for (const line of r.points) console.log(line);
     out.push(...r.findings);
   }
-  out.push(...checkManifest(path.join(dir, 'core')));
+  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir));
   return report(out);
 }
 
@@ -132,7 +155,7 @@ function specCheck(dir) {
   return errors;
 }
 
-const KNOWN_FLAGS = { spec: ['--check'], check: [], review: [] };
+const KNOWN_FLAGS = { spec: ['--check'], check: [], review: [], build: [] };
 const unknown = [...flags].filter((f) => !(KNOWN_FLAGS[command] ?? []).includes(f));
 
 if (unknown.length && command in KNOWN_FLAGS) {
@@ -142,12 +165,16 @@ if (unknown.length && command in KNOWN_FLAGS) {
   const dir = path.resolve(dirArg ?? '.');
   process.exitCode = flags.has('--check') ? (specCheck(dir) ? 1 : 0) : spec(dir);
 } else if (command === 'check') {
-  process.exitCode = report(check(path.resolve(dirArg ?? '.')).findings) ? 1 : 0;
+  const dir = path.resolve(dirArg ?? '.');
+  process.exitCode = report([...check(dir).findings, ...checkBuildRecord(dir)]) ? 1 : 0;
 } else if (command === 'review') {
   process.exitCode = reviewCmd(path.resolve(dirArg ?? '.')) ? 1 : 0;
+} else if (command === 'build') {
+  process.exitCode = build(path.resolve(dirArg ?? '.')) ? 1 : 0;
 } else {
   console.error('사용법: node core/ott.mjs check [프로젝트 폴더]');
   console.error('       node core/ott.mjs spec [--check] [프로젝트 폴더]');
   console.error('       node core/ott.mjs review [프로젝트 폴더]');
+  console.error('       node core/ott.mjs build [프로젝트 폴더]');
   process.exitCode = 2;
 }

@@ -20,6 +20,13 @@ function coreFiles(coreDir, sub = '') {
   }).sort();
 }
 
+// core/ 전체(MANIFEST 제외)의 해시 하나. `<파일 해시>  <경로>` 줄을 정렬해 이은 것의 sha256이다.
+// ott-build가 lib/에 적고, check가 지금 core/와 견준다.
+export function coreHash(coreDir) {
+  const lines = coreFiles(coreDir).map((rel) => `${fileHash(path.join(coreDir, rel))}  ${rel}\n`);
+  return crypto.createHash('sha256').update(lines.join('')).digest('hex');
+}
+
 // MANIFEST와 지금 core/를 견준다. 결과: [{ level, path, msg }]. 파일 단위로 알리므로 path는 JSON 경로가 아니라
 // 프로젝트 기준 파일 경로(core/…)다(spec.md 작업 목록을 가리킬 때와 같은 예외).
 export function checkManifest(coreDir) {

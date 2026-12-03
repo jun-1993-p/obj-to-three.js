@@ -1,12 +1,16 @@
-// 뷰어 뼈대(브라우저, classic 스크립트). lib/index.html이 three.min.js(THREE), engine.js(OTT_ENGINE) 다음에 읽고,
-// 그 뒤에 model.js(OTT_MODEL), config.js(OTT_CONFIG), ext/ 파일들이 온다. 문서를 다 읽으면 그린다.
+// 조절기 고정 코드(브라우저, classic 스크립트). 화면 파일과의 연결 약속 OTT.start를 낸다. 약속 문서: docs/screen.md.
+// lib/index.html에서 three.min.js(THREE), engine.js(OTT_ENGINE) 다음, model.js(OTT_MODEL), config.js(OTT_CONFIG),
+// ext/ 파일들보다 앞에 읽힌다. 화면 스크립트는 그 뒤에 OTT.start({ contract, view })를 부른다.
 // fetch·모듈·외부 통신을 쓰지 않아 file://과 allow-same-origin 없는 sandbox iframe에서도 열린다.
 // WebGL 2가 없으면 그리지 않고 안내만 보인다(지원하지 않는다).
-// 화면 파일 연결 약속(OTT.start)은 다음 티켓의 몫이고, 여기서는 3D·시점 조작·슬라이더에 따른 변형만 한다.
+// 3D 그리기·시점 조작·변형·한계·되돌리기·치수 이름표 위치는 여기서 하고, 화면은 ott 객체만 쓴다.
+// 아직 없는 것: 분해 배치(setExploded는 상태만 바꾼다, skill-build 11), 통로 보내기·시작값·테마 주소 인자(skill-build 12).
 (function () {
   'use strict';
+  var CONTRACT = 1; // 연결 약속 번호. 같은 번호 안에서는 추가만 하고, 이름을 지우거나 뜻을 바꾸면 올린다.
   var exts = {}; // 설정 extensions[].file → def
   var OTT = (window.OTT = window.OTT || {});
+  OTT.contract = CONTRACT;
 
   // 확장 파일(ext/<이름>.js)이 부른다. 파일 경로는 그 <script src>로 안다(lib/ 기준 = 설정의 file).
   OTT.extension = function (def) {
@@ -39,34 +43,64 @@
   function notice(el, text) {
     var d = document.createElement('div');
     d.className = 'ott-notice';
+    d.setAttribute('role', 'alert');
     d.textContent = text;
-    el.appendChild(d);
+    (el || document.body).appendChild(d);
   }
 
-  function boot() {
-    var view = document.getElementById('ott-view');
-    var panel = document.getElementById('ott-panel');
-    var config = window.OTT_CONFIG, raw = window.OTT_MODEL;
-    if (!config || !raw) return notice(view, 'model.js나 config.js를 읽지 못했어요. lib/를 다시 만드세요.');
+  // 알리고 멈춘다: 화면에 안내를 보이고 콘솔에 적은 뒤 예외를 던진다(화면 스크립트도 거기서 멈춘다).
+  function fail(el, text) {
+    notice(el, text);
+    console.error('[ott] ' + text);
+    throw new Error(text);
+  }
+
+  var r4 = function (v) { return Math.round(v * 1e4) / 1e4; };
+  var started = false;
+
+  OTT.start = function (opt) {
+    opt = opt || {};
+    var view = opt.view;
+    var where = view && view.nodeType === 1 ? view : null;
+    if (started) fail(where, 'OTT.start를 두 번 불렀어요. 화면에서 한 번만 부르세요.');
+    if (!Number.isInteger(opt.contract) || opt.contract < 1) {
+      fail(where, 'OTT.start에 연결 약속 번호(contract: 1 이상의 정수)를 주세요.');
+    }
+    if (opt.contract > CONTRACT) {
+      fail(where, '이 화면은 연결 약속 ' + opt.contract + '이 필요한데 고정 코드는 ' + CONTRACT + '이에요. 고정 코드를 갱신하세요(ott-setup).');
+    }
+    if (!where) fail(null, 'OTT.start의 view에 3D를 그릴 요소를 주세요.');
+    started = true;
+
+    var config = window.OTT_CONFIG, raw = window.OTT_MODEL, E = window.OTT_ENGINE;
+    if (!config || !raw || !E || !window.THREE) fail(view, 'model.js나 config.js를 읽지 못했어요. lib/를 다시 만드세요.');
     if (config.item && config.item.name) document.title = config.item.name;
 
     var canvas = document.createElement('canvas');
-    var gl = canvas.getContext('webgl2', { antialias: true });
-    if (!gl) return notice(view, '이 브라우저는 WebGL 2를 지원하지 않아 3D를 보여 줄 수 없어요. 최신 브라우저로 열어 주세요.');
-    view.appendChild(canvas);
+    var gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
+    if (!gl) fail(view, '이 브라우저는 WebGL 2를 지원하지 않아 3D를 보여 줄 수 없어요. 최신 브라우저로 열어 주세요.');
+    return run(config, expand(raw), E, view, canvas, gl);
+  };
 
-    var model = expand(raw);
-    var E = window.OTT_ENGINE;
+  function run(config, model, E, view, canvas, gl) {
+    if (getComputedStyle(view).position === 'static') view.style.position = 'relative';
+    view.style.overflow = 'hidden';
+    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
+    var dimLayer = document.createElement('div');
+    dimLayer.className = 'ott-dims';
+    dimLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+    view.prepend(canvas, dimLayer);
 
-    // r187 기준: 색 관리 켜짐, 출력 sRGB, 빛 세기는 물리 단위(칸델라). 아래 값은 이 기준으로 맞춘 것이다.
-    var renderer = new THREE.WebGLRenderer({ canvas: canvas, context: gl, antialias: true, preserveDrawingBuffer: true });
+    // ---- 3D ----
+    // r187 기준: 색 관리 켜짐, 출력 sRGB, 빛 세기는 물리 단위. 배경은 투명하고 view의 CSS 배경이 보인다.
+    var renderer = new THREE.WebGLRenderer({ canvas: canvas, context: gl, antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1;
+    renderer.setClearColor(0x000000, 0);
 
     var scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf3f2ef);
     scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, 1.6));
     var key = new THREE.DirectionalLight(0xffffff, 2.2);
     var fill = new THREE.DirectionalLight(0xffffff, 0.6);
@@ -80,14 +114,17 @@
     var turn = new THREE.Group();
     turn.rotation.y = (((config.model && config.model.front) || 0) * Math.PI) / 180;
     turn.add(root);
-    scene.add(turn);
+    var dimGroup = new THREE.Group(); // 치수선(월드 좌표)
+    var overlay = new THREE.Group(); // 화면이 덧그리는 곳(ott.three.overlay)
+    scene.add(turn, dimGroup, overlay);
 
-    var material = new THREE.MeshStandardMaterial({ color: 0xc9b79c, roughness: 0.72, metalness: 0, side: THREE.DoubleSide });
+    var BASE = { color: '#c9b79c', roughness: 0.72, metalness: 0 };
     var meshes = model.parts.map(function (p) {
       var g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(E.faceNormals(p.positions), 3));
-      var mesh = new THREE.Mesh(g, material);
+      var mat = new THREE.MeshStandardMaterial({ color: BASE.color, roughness: BASE.roughness, metalness: 0, side: THREE.DoubleSide });
+      var mesh = new THREE.Mesh(g, mat);
       mesh.name = p.name;
       root.add(mesh);
       return mesh;
@@ -97,38 +134,109 @@
     var controls = new THREE.OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.addEventListener('change', render);
+    // 사용자가 시점을 움직이면(돌리기·확대·옮기기) 크기·가림 영역이 바뀌어도 거리를 다시 잡지 않는다(시점 처음으로까지).
+    var userMoved = false;
+    controls.addEventListener('start', function () { userMoved = true; });
+    var insets = { top: 0, right: 0, bottom: 0, left: 0 };
+    var HOME = new THREE.Vector3(0.55, 0.5, 1).normalize();
 
-    // 물체 전체가 보이게 시점을 잡는다(비스듬히 앞 위에서).
-    function frame() {
+    function modelBox() {
       turn.updateMatrixWorld(true);
-      var box = new THREE.Box3().setFromObject(turn);
-      var size = box.getSize(new THREE.Vector3()).length() || 1;
-      var center = box.getCenter(new THREE.Vector3());
-      var dist = size / (2 * Math.tan((camera.fov * Math.PI) / 360)) * 1.15;
-      camera.near = size / 100;
-      camera.far = size * 100;
-      camera.position.copy(center).add(new THREE.Vector3(0.55, 0.5, 1).normalize().multiplyScalar(dist));
-      camera.updateProjectionMatrix();
-      controls.target.copy(center);
-      key.position.copy(center).add(new THREE.Vector3(1, 2, 1.5).multiplyScalar(size));
-      fill.position.copy(center).add(new THREE.Vector3(-1.5, 0.5, -1).multiplyScalar(size));
+      return new THREE.Box3().setFromObject(turn);
+    }
+
+    // 물체 전체가 가림 영역 밖(보이는 곳)에 들어오게 거리를 잡는다. dir이 없으면 지금 방향을 지킨다.
+    function frame(dir) {
+      var box = modelBox();
+      var sphere = box.getBoundingSphere(new THREE.Sphere());
+      var r = sphere.radius || 1;
+      var W = view.clientWidth || 1, H = view.clientHeight || 1;
+      var freeW = Math.max(1, W - insets.left - insets.right), freeH = Math.max(1, H - insets.top - insets.bottom);
+      var t = Math.tan((camera.fov * Math.PI) / 360);
+      var dist = (r / (t * (Math.min(freeW, freeH) / H))) * 1.08;
+      var d = dir ? dir.clone() : camera.position.clone().sub(controls.target);
+      if (d.lengthSq() < 1e-12) d = HOME.clone();
+      d.normalize();
+      camera.near = r / 100;
+      camera.far = r * 200;
+      controls.target.copy(sphere.center);
+      camera.position.copy(sphere.center).add(d.multiplyScalar(dist));
+      key.position.copy(sphere.center).add(new THREE.Vector3(1, 2, 1.5).multiplyScalar(2 * r));
+      fill.position.copy(sphere.center).add(new THREE.Vector3(-1.5, 0.5, -1).multiplyScalar(2 * r));
+      lens();
       controls.update();
     }
 
-    function resize() {
-      var w = view.clientWidth || 1, h = view.clientHeight || 1;
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
+    // 화면 크기와 가림 영역: 보이는 곳의 가운데가 그림의 가운데가 되게 시야를 민다.
+    function lens() {
+      var W = view.clientWidth || 1, H = view.clientHeight || 1;
+      renderer.setSize(W, H, false);
+      camera.aspect = W / H;
+      camera.setViewOffset(W, H, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, W, H);
       camera.updateProjectionMatrix();
-      render();
     }
 
     function render() {
       renderer.render(scene, camera);
+      placeLabels();
     }
 
-    // 슬라이더 값(id → mm)으로 변형해 그린다. 확장이 오류를 내면 마지막 멀쩡한 모양을 그대로 둔다.
-    var values = {};
+    // ---- 상태 ----
+    var sliderCfg = config.sliders || {};
+    var ids = Object.keys(sliderCfg);
+    var scale = E.UNIT_MM[config.model && config.model.unit]; // 단위가 미정이면 undefined(값은 OBJ 단위)
+    var original = {};
+    ids.forEach(function (id) { original[id] = E.measure(config, sliderCfg[id].measure); });
+    var finishes = (Array.isArray(config.finishes) ? config.finishes : [])
+      .filter(function (f) { return f && f.id !== undefined && f.id !== null; })
+      .map(function (f) {
+        return { id: String(f.id), label: String(f.label || f.name || f.id), color: f.color || null, roughness: f.roughness, metalness: f.metalness };
+      });
+    var screenCfg = config.screen && typeof config.screen === 'object' ? config.screen : {};
+    var options = { partList: screenCfg.partList === true, submit: screenCfg.submit !== false };
+    var partInfo = config.parts || {};
+
+    var values = copy(original);
+    var finish = finishes.length ? finishes[0].id : null;
+    var active = null, exploded = false, highlighted = null;
+    var past = [snap()], at = 0;
+    var lim = limitsNow();
+    var limTimer = null;
+    var lastSet = null; // 마지막으로 set한 슬라이더(다른 슬라이더로 넘어가면 미뤄 둔 한계를 먼저 잰다)
+    var size = { w: 0, d: 0, h: 0 };
+
+    function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
+    function snap() { return { values: copy(values), finish: finish }; }
+    function same(a, b) {
+      if (a.finish !== b.finish) return false;
+      return ids.every(function (id) { return a.values[id] === b.values[id]; });
+    }
+
+    // 슬라이더마다 { min, max, minWhy, maxWhy }. 계산할 수 없으면(단위 미정 등) 지금 값에 묶는다.
+    function limitsNow() {
+      try {
+        return E.limits(config, model, values, exts);
+      } catch (e) {
+        console.error('[ott] 한계를 계산하지 못했어요: ' + (e && e.message ? e.message : String(e)));
+        var out = {};
+        ids.forEach(function (id) { out[id] = { value: values[id], min: values[id], max: values[id], minWhy: null, maxWhy: null }; });
+        return out;
+      }
+    }
+    // 드래그 중에는 다른 슬라이더의 한계를 조금 늦게 다시 잰다(끄는 슬라이더 자신의 한계는 그대로다).
+    function laterLimits() {
+      clearTimeout(limTimer);
+      limTimer = setTimeout(function () { limTimer = null; lim = limitsNow(); emit(); }, 60);
+    }
+    function flushLimits() {
+      if (limTimer === null) return;
+      clearTimeout(limTimer);
+      limTimer = null;
+      lim = limitsNow();
+    }
+
+    // 값으로 변형해 그린다. 확장이 오류를 내면 false(마지막 멀쩡한 모양을 그대로 둔다).
+    var deformed = null;
     function apply() {
       var out;
       try {
@@ -137,62 +245,334 @@
         console.error('[ott] ' + (e && e.message ? e.message : String(e)));
         return false;
       }
+      deformed = out;
       out.parts.forEach(function (p, i) {
         var g = meshes[i].geometry;
         g.getAttribute('position').copyArray(p.positions).needsUpdate = true;
         g.getAttribute('normal').copyArray(p.normals).needsUpdate = true;
         g.computeBoundingSphere();
+        g.computeBoundingBox();
       });
-      render();
+      var s = modelBox().getSize(new THREE.Vector3()).multiplyScalar(scale || 1);
+      size = { w: r4(s.x), d: r4(s.z), h: r4(s.y) };
       return true;
     }
 
-    // 뼈대 슬라이더: 설정의 슬라이더마다 하나. 한계 안으로 맞춘 값만 쓴다.
-    var sliders = config.sliders || {};
-    var show = function (v) { return String(Math.round(v * 10) / 10); };
-    Object.keys(sliders).forEach(function (id) {
-      var s = sliders[id];
-      var start = E.measure(config, s.measure); // 원본 잰 치수(mm)
-      var row = document.createElement('label');
-      row.className = 'ott-row';
-      var name = document.createElement('span');
-      name.textContent = s.label || id;
-      var input = document.createElement('input');
-      input.type = 'range';
-      input.min = String(Number.isFinite(s.min) ? s.min : start);
-      input.max = String(Number.isFinite(s.max) ? s.max : start);
-      input.step = String(s.step || 1);
-      input.value = String(start);
-      input.dataset.ottSlider = id;
-      var shown = document.createElement('output');
-      shown.setAttribute('data-ott-value', id);
-      shown.textContent = show(start);
-      input.addEventListener('input', function () {
-        var want = {};
-        for (var k in values) want[k] = values[k];
-        want[id] = +input.value;
-        var next = E.clampValues(config, model, want, exts);
-        var prev = values;
-        values = next;
-        if (!apply()) values = prev;
-        var v = id in values ? values[id] : start;
-        input.value = String(v);
-        shown.textContent = show(v);
+    function paint() {
+      var f = finishes.filter(function (x) { return x.id === finish; })[0];
+      meshes.forEach(function (m) {
+        var mat = m.material;
+        mat.color.set((f && f.color) || BASE.color);
+        mat.roughness = f && typeof f.roughness === 'number' ? f.roughness : BASE.roughness;
+        mat.metalness = f && typeof f.metalness === 'number' ? f.metalness : BASE.metalness;
+        if (m.name === highlighted) mat.emissive.set(accent()).multiplyScalar(0.35);
+        else mat.emissive.set(0x000000);
       });
-      row.append(name, input, shown);
-      panel.appendChild(row);
-    });
+    }
 
-    window.addEventListener('resize', resize);
+    function accent() {
+      var v = getComputedStyle(document.documentElement).getPropertyValue('--ott-accent').trim();
+      return v || '#2f6aa8';
+    }
+
+    function state() {
+      return {
+        contract: CONTRACT,
+        item: { id: (config.item && config.item.id) || '', name: (config.item && config.item.name) || '' },
+        unit: scale ? 'mm' : null,
+        sliders: ids.map(function (id) {
+          var s = sliderCfg[id], L = lim[id];
+          return {
+            id: id,
+            label: String(s.label || id),
+            value: r4(values[id]),
+            step: s.step > 0 ? s.step : 1,
+            outer: { min: r4(Number.isFinite(s.min) ? s.min : original[id]), max: r4(Number.isFinite(s.max) ? s.max : original[id]) },
+            min: r4(L.min),
+            max: r4(L.max),
+            minWhy: L.minWhy ? { kind: L.minWhy.kind, label: L.minWhy.label } : null,
+            maxWhy: L.maxWhy ? { kind: L.maxWhy.kind, label: L.maxWhy.label } : null,
+          };
+        }),
+        size: { w: size.w, d: size.d, h: size.h },
+        finishes: finishes.map(function (f) { return { id: f.id, label: f.label, color: f.color }; }),
+        finish: finish,
+        parts: model.parts.map(function (p) {
+          var info = partInfo[p.name];
+          return { name: p.name, role: String((info && info.role) || p.name) };
+        }),
+        highlight: highlighted,
+        active: active,
+        exploded: exploded,
+        canUndo: at > 0,
+        canRedo: at < past.length - 1,
+        fullscreen: !!document.fullscreenElement,
+        options: { partList: options.partList, submit: options.submit },
+      };
+    }
+
+    var subs = [];
+    function emit() {
+      paint();
+      updateDims();
+      render();
+      if (!subs.length) return;
+      var st = state();
+      subs.slice().forEach(function (f) {
+        try { f(st); } catch (e) { console.error('[ott] 화면의 subscribe 함수가 오류를 냈어요: ' + (e && e.message ? e.message : String(e))); }
+      });
+    }
+
+    function restore(s) {
+      var prev = values;
+      values = copy(s.values);
+      finish = s.finish;
+      if (!apply()) values = prev;
+      clearTimeout(limTimer);
+      limTimer = null;
+      lim = limitsNow();
+    }
+
+    function travel(k) {
+      if (at + k < 0 || at + k >= past.length) return false;
+      flushLimits();
+      at += k;
+      restore(past[at]);
+      emit();
+      return true;
+    }
+
+    function record() {
+      var s = snap();
+      if (same(s, past[at])) return false;
+      past.splice(at + 1);
+      past.push(s);
+      at = past.length - 1;
+      return true;
+    }
+
+    function payload() {
+      var v = {};
+      ids.forEach(function (id) { v[id] = r4(values[id]); });
+      return { itemId: (config.item && config.item.id) || '', unit: scale ? 'mm' : null, values: v, finish: finish, size: { w: size.w, d: size.d, h: size.h } };
+    }
+
+    // ---- 치수선과 치수 이름표 ----
+    // 치수: 전체 치수 size.w(폭)·size.d(깊이)·size.h(높이)와 슬라이더마다 하나(id = 슬라이더 id).
+    var SIZE_DIMS = [['size.w', '폭', 'w'], ['size.d', '깊이', 'd'], ['size.h', '높이', 'h']];
+    var dimOpt = {
+      show: ['size.w', 'size.d', 'size.h'],
+      text: function (d) { return String(Math.round(d.value)); },
+      onClick: null,
+    };
+    var dimEls = {};
+    var dimEnds = {}; // id → [THREE.Vector3, THREE.Vector3](월드)
+    function dimList() {
+      var out = SIZE_DIMS.map(function (x) { return { id: x[0], kind: 'size', label: x[1], value: size[x[2]], active: false }; });
+      ids.forEach(function (id) {
+        out.push({ id: id, kind: 'slider', label: String(sliderCfg[id].label || id), value: r4(values[id]), active: id === active });
+      });
+      return out;
+    }
+    function labelFor(d) {
+      var el = dimEls[d.id];
+      if (el) return el;
+      el = dimEls[d.id] = document.createElement('button');
+      el.type = 'button';
+      el.className = 'ott-dim';
+      el.setAttribute('data-ott-dim', d.id);
+      el.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:auto;white-space:nowrap';
+      el.addEventListener('click', function () {
+        var cur = dimList().filter(function (x) { return x.id === d.id; })[0];
+        if (dimOpt.onClick) {
+          try { dimOpt.onClick(cur, state()); } catch (e) { console.error('[ott] dimensions onClick: ' + e.message); }
+        } else if (cur.kind === 'slider') api.setActive(cur.id);
+      });
+      dimLayer.appendChild(el);
+      return el;
+    }
+    function shown(d, st) {
+      if (exploded) return false;
+      if (typeof dimOpt.show === 'function') {
+        try { return !!dimOpt.show(d, st); } catch (e) { console.error('[ott] dimensions show: ' + e.message); return false; }
+      }
+      return Array.isArray(dimOpt.show) && dimOpt.show.indexOf(d.id) >= 0;
+    }
+
+    // 치수선 자리(월드 좌표, y 위). 전체 치수는 아래 앞(폭)·아래 오른쪽(깊이)·왼쪽 앞(높이) 모서리 바깥,
+    // 슬라이더 치수는 잰 곳의 두 끝을 그 축 방향으로 두고 위 앞·위 오른쪽·오른쪽 앞 모서리 바깥에 둔다.
+    function placeDims() {
+      var B = modelBox();
+      var m = B.getSize(new THREE.Vector3()).length() * 0.04 || 1;
+      var lo = B.min, hi = B.max, V = function (x, y, z) { return new THREE.Vector3(x, y, z); };
+      dimEnds['size.w'] = [V(lo.x, lo.y, hi.z + m), V(hi.x, lo.y, hi.z + m)];
+      dimEnds['size.d'] = [V(hi.x + m, lo.y, lo.z), V(hi.x + m, lo.y, hi.z)];
+      dimEnds['size.h'] = [V(lo.x - m, lo.y, hi.z + m), V(lo.x - m, hi.y, hi.z + m)];
+      var amounts = deformed ? deformed.amounts : {};
+      root.updateMatrixWorld(true);
+      var c = B.getCenter(new THREE.Vector3());
+      var local = root.worldToLocal(c.clone());
+      ids.forEach(function (id) {
+        var ms = sliderCfg[id].measure, a = 'xyz'.indexOf(ms.axis);
+        var e = E.measureEnds(config, ms, amounts);
+        var p = [local.clone(), local.clone()];
+        p[0].setComponent(a, e[0]);
+        p[1].setComponent(a, e[1]);
+        p = p.map(function (q) { return root.localToWorld(q); });
+        var dir = p[1].clone().sub(p[0]);
+        var k = Math.abs(dir.x) >= Math.abs(dir.y) && Math.abs(dir.x) >= Math.abs(dir.z) ? 'x' : Math.abs(dir.y) >= Math.abs(dir.z) ? 'y' : 'z';
+        var s0 = p[0][k], s1 = p[1][k];
+        if (k === 'x') dimEnds[id] = [V(s0, hi.y + m, hi.z), V(s1, hi.y + m, hi.z)];
+        else if (k === 'z') dimEnds[id] = [V(hi.x + m, hi.y, s0), V(hi.x + m, hi.y, s1)];
+        else dimEnds[id] = [V(hi.x + m, s0, hi.z + m), V(hi.x + m, s1, hi.z + m)];
+      });
+      return m;
+    }
+
+    function updateDims() {
+      var m = placeDims();
+      var st = state();
+      dimGroup.children.slice().forEach(function (l) { l.geometry.dispose(); l.material.dispose(); });
+      dimGroup.clear();
+      dimList().forEach(function (d) {
+        var el = labelFor(d);
+        var on = shown(d, st);
+        el.hidden = !on;
+        el.style.display = on ? '' : 'none';
+        el.setAttribute('aria-pressed', d.active ? 'true' : 'false');
+        el.toggleAttribute('data-active', d.active);
+        if (!on) return;
+        var txt;
+        try { txt = String(dimOpt.text(d, st)); } catch (e) { txt = String(Math.round(d.value)); }
+        el.textContent = txt;
+        el.setAttribute('aria-label', d.label + ' ' + txt);
+        var ends = dimEnds[d.id], a = ends[0], b = ends[1];
+        var along = b.clone().sub(a);
+        var tick = Math.abs(along.y) > Math.max(Math.abs(along.x), Math.abs(along.z)) ? new THREE.Vector3(m * 0.4, 0, 0) : new THREE.Vector3(0, m * 0.4, 0);
+        var pts = [a, b, a.clone().sub(tick), a.clone().add(tick), b.clone().sub(tick), b.clone().add(tick)];
+        var g = new THREE.BufferGeometry().setFromPoints(pts);
+        var color = getComputedStyle(el).color || accent();
+        var line = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color().setStyle(color), depthTest: false, transparent: true }));
+        line.renderOrder = 10;
+        dimGroup.add(line);
+      });
+    }
+
+    // 이름표 위치: 치수선 가운데를 화면에 투영한다(가림 영역을 반영한 카메라 그대로).
+    function placeLabels() {
+      var W = view.clientWidth, H = view.clientHeight;
+      for (var id in dimEls) {
+        var el = dimEls[id];
+        if (el.hidden || !dimEnds[id]) continue;
+        var p = dimEnds[id][0].clone().add(dimEnds[id][1]).multiplyScalar(0.5).project(camera);
+        var behind = p.z > 1;
+        el.style.visibility = behind ? 'hidden' : '';
+        el.style.left = ((p.x + 1) / 2) * W + 'px';
+        el.style.top = ((1 - p.y) / 2) * H + 'px';
+      }
+    }
+
+    // ---- ott 객체(연결 약속 1) ----
+    var api = {
+      contract: CONTRACT,
+      // 읽기
+      state: state,
+      subscribe: function (f) {
+        if (typeof f !== 'function') return function () {};
+        subs.push(f);
+        try { f(state()); } catch (e) { console.error('[ott] 화면의 subscribe 함수가 오류를 냈어요: ' + e.message); }
+        return function () { var i = subs.indexOf(f); if (i >= 0) subs.splice(i, 1); };
+      },
+      // 바꾸기
+      set: function (id, v) {
+        if (!Object.prototype.hasOwnProperty.call(sliderCfg, id)) return undefined;
+        if (typeof v !== 'number' || !Number.isFinite(v)) return r4(values[id]);
+        if (limTimer !== null && lastSet !== id) flushLimits();
+        lastSet = id;
+        var L = lim[id];
+        var c = Math.min(Math.max(v, L.min), L.max);
+        active = id;
+        if (c !== values[id]) {
+          var prev = values;
+          values = copy(values);
+          values[id] = c;
+          if (apply()) laterLimits();
+          else values = prev;
+        }
+        emit();
+        return r4(values[id]);
+      },
+      commit: function () {
+        flushLimits();
+        var changed = record();
+        emit();
+        return changed;
+      },
+      setActive: function (id) {
+        active = id !== null && Object.prototype.hasOwnProperty.call(sliderCfg, id) ? id : null;
+        emit();
+      },
+      setFinish: function (id) {
+        if (!finishes.some(function (f) { return f.id === id; }) || id === finish) return false;
+        finish = id;
+        record();
+        emit();
+        return true;
+      },
+      highlight: function (name) {
+        highlighted = model.parts.some(function (p) { return p.name === name; }) ? name : null;
+        emit();
+      },
+      // 버튼 동작
+      undo: function () { return travel(-1); },
+      redo: function () { return travel(1); },
+      resetView: function () { userMoved = false; frame(HOME); render(); },
+      setExploded: function (on) { exploded = !!on; emit(); },
+      fullscreen: function () {
+        var d = document;
+        var p = d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen();
+        if (p && p.catch) p.catch(function () {});
+      },
+      share: function () { return payload(); },
+      submit: function () { return options.submit ? payload() : null; },
+      // 3D
+      setInsets: function (i) {
+        i = i || {};
+        var n = function (v) { return typeof v === 'number' && v > 0 ? v : 0; };
+        var next = { top: n(i.top), right: n(i.right), bottom: n(i.bottom), left: n(i.left) };
+        if (next.top === insets.top && next.right === insets.right && next.bottom === insets.bottom && next.left === insets.left) return;
+        insets = next;
+        refit();
+      },
+      dimensions: function (o) {
+        o = o || {};
+        if ('show' in o) dimOpt.show = o.show;
+        if (typeof o.text === 'function') dimOpt.text = o.text;
+        if ('onClick' in o) dimOpt.onClick = typeof o.onClick === 'function' ? o.onClick : null;
+        updateDims();
+        render();
+      },
+      three: { THREE: THREE, scene: scene, camera: camera, overlay: overlay, render: function () { render(); } },
+    };
+
+    document.addEventListener('fullscreenchange', emit);
+    // 크기·가림 영역이 바뀌면: 사용자가 시점을 움직이기 전에는 물체가 보이는 곳에 다시 맞추고, 그 뒤에는 시야만 고친다.
+    function refit() {
+      if (userMoved) lens();
+      else frame();
+      render();
+    }
+    if (window.ResizeObserver) new ResizeObserver(refit).observe(view);
+    else window.addEventListener('resize', refit);
     (function loop() {
       if (controls.update()) render();
       requestAnimationFrame(loop);
     })();
-    frame();
-    resize();
     apply();
+    paint();
+    frame(HOME);
+    updateDims();
+    render();
+    return api;
   }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
 })();

@@ -1,10 +1,14 @@
 // lib/ 조립(ott-build가 부른다). Node에서만 돈다. lib/는 올리는 조절기 폴더이고 다시 만들 때마다 통째로 덮어쓴다.
 // lib/ 구성:
-//  - BROWSER_FILES: core/의 브라우저용 파일(index.html, three.min.js, engine.js, viewer.js). Node 스크립트는 넣지 않는다.
+//  - BROWSER_FILES: core/의 브라우저용 파일(three.min.js, engine.js, viewer.js). Node 스크립트는 넣지 않는다.
+//  - 화면 파일: 프로젝트 screen/의 파일을 lib/ 바로 아래에 복사한다. index.html은 screen/index.html에서
+//               <!-- ott:core --> 자리를 고정 코드·모델·설정·확장 <script>로 바꾼 것이다(그 자리가 없으면 오류).
+//               넣는 <script>에는 charset="utf-8"을 붙인다(화면에 <meta charset>가 없어도 안내 문장이 깨지지 않게).
+//               screen/이 없으면 먼저 기본 레이아웃(core/screen-default/)을 screen/으로 복사한다(있으면 건드리지 않는다).
 //  - model.js:  window.OTT_MODEL = { parser, unit, parts: [{ name, candidate?, vertices: [x,y,z,...], faces: [i,j,k,...] }] }
 //               좌표는 소수 둘째 자리로 반올림하고 같은 좌표의 꼭짓점은 하나로 합친다(ADR-0004).
 //  - config.js: window.OTT_CONFIG = config.json 내용
-//  - ext/, screen/: 프로젝트의 것을 그대로 복사(있을 때만). index.html에는 설정 extensions의 파일을 <script>로 넣는다.
+//  - ext/: 프로젝트의 것을 그대로 복사(있을 때만). 설정 extensions의 파일만 <script>로 넣는다.
 //  - BUILD_RECORD(ott-build.json): { core: 만들 때의 core/ 해시, obj: OBJ 해시, parser: 파서 버전 }
 // 모두 classic 스크립트라 fetch 없이 file://과 allow-same-origin 없는 sandbox iframe에서 열린다.
 import fs from 'node:fs';
@@ -13,11 +17,14 @@ import { PARSER_VERSION } from './obj.mjs';
 import { coreHash, fileHash } from './manifest.mjs';
 import { EXTENSION_FILE } from './engine.mjs';
 
-export const BROWSER_FILES = ['index.html', 'three.min.js', 'engine.js', 'viewer.js'];
+export const BROWSER_FILES = ['three.min.js', 'engine.js', 'viewer.js'];
+export const DEFAULT_SCREEN = 'screen-default'; // core/ 안의 기본 레이아웃 폴더
 export const BUILD_RECORD = 'ott-build.json';
 export const MODEL_LIMIT = 5 * 1024 * 1024; // model.js가 이보다 크면 알린다
 
-const EXT_MARK = '<!-- ott:ext -->';
+const CORE_MARK = '<!-- ott:core -->';
+// 화면 파일이 쓸 수 없는 lib/ 이름(고정 코드와 조립이 쓰는 것)
+const RESERVED = new Set([...BROWSER_FILES, 'model.js', 'config.js', BUILD_RECORD, 'ext']);
 const round2 = (v) => {
   const r = Math.round(v * 100) / 100;
   return r === 0 ? 0 : r; // -0을 0으로
@@ -57,7 +64,36 @@ export function objHashProblem(dir, config) {
   return { level: '오류', path: '/model/hash', msg: `${why} ott-setup부터 다시 하세요.` };
 }
 
-// lib/를 만든다. 결과: [{ level, path, msg }](알림만. 막는 오류는 부르기 전에 걸러진다)
+// screen/이 없으면 기본 레이아웃을 복사한다. 결과: [{ level, path, msg }]
+export function ensureScreen(dir) {
+  const screen = path.join(dir, 'screen');
+  if (fs.existsSync(screen)) return [];
+  fs.cpSync(path.join(dir, 'core', DEFAULT_SCREEN), screen, { recursive: true });
+  return [{ level: '알림', path: 'screen/', msg: '화면 파일이 없어 기본 레이아웃을 복사했어요. 화면을 바꾸려면 screen/을 고치세요(다시 만들어도 덮어쓰지 않아요).' }];
+}
+
+// 화면 파일이 lib/로 조립될 수 있는지 본다. 결과: [{ level, path, msg }](오류면 lib/를 만들지 않는다)
+export function screenProblems(dir) {
+  const screen = path.join(dir, 'screen');
+  const out = [];
+  const err = (p, msg) => out.push({ level: '오류', path: p, msg });
+  const index = path.join(screen, 'index.html');
+  if (!fs.existsSync(index)) {
+    err('screen/index.html', '화면 파일의 index.html이 없어요. 만들거나, screen/을 지우면 기본 레이아웃이 복사돼요.');
+    return out;
+  }
+  const html = fs.readFileSync(index, 'utf8');
+  const marks = html.split(CORE_MARK).length - 1;
+  if (marks !== 1) {
+    err('screen/index.html', `${CORE_MARK} 자리가 ${marks ? '여러 개' : '없'}어요. 화면 스크립트보다 앞에 한 번만 두세요(고정 코드가 그 자리에 들어가요).`);
+  }
+  for (const name of fs.readdirSync(screen)) {
+    if (RESERVED.has(name)) err(`screen/${name}`, '고정 코드가 lib/에서 쓰는 이름이에요. 다른 이름으로 바꾸세요.');
+  }
+  return out;
+}
+
+// lib/를 만든다. 결과: [{ level, path, msg }](알림만. 막는 오류는 부르기 전에 걸러진다: screenProblems 포함)
 // 옆 폴더에 다 만든 뒤 lib/와 바꾸므로, 도중에 실패해도 옛 lib/가 남는다.
 export function assembleLib(dir, config, model) {
   const out = [];
@@ -66,16 +102,13 @@ export function assembleLib(dir, config, model) {
   fs.rmSync(lib, { recursive: true, force: true });
   fs.mkdirSync(lib, { recursive: true });
 
-  const scripts = [...new Set((config.extensions ?? []).map((e) => e?.file).filter((f) => typeof f === 'string' && EXTENSION_FILE.test(f)))];
-  for (const f of BROWSER_FILES) {
-    let text = fs.readFileSync(path.join(coreDir, f), 'utf8');
-    if (f === 'index.html') text = text.replace(EXT_MARK, scripts.map((s) => `<script src="${s}"></script>`).join('\n'));
-    fs.writeFileSync(path.join(lib, f), text);
-  }
-  for (const sub of ['ext', 'screen']) {
-    const from = path.join(dir, sub);
-    if (fs.existsSync(from)) fs.cpSync(from, path.join(lib, sub), { recursive: true });
-  }
+  for (const f of BROWSER_FILES) fs.copyFileSync(path.join(coreDir, f), path.join(lib, f));
+  if (fs.existsSync(path.join(dir, 'ext'))) fs.cpSync(path.join(dir, 'ext'), path.join(lib, 'ext'), { recursive: true });
+  fs.cpSync(path.join(dir, 'screen'), lib, { recursive: true });
+  const exts = [...new Set((config.extensions ?? []).map((e) => e?.file).filter((f) => typeof f === 'string' && EXTENSION_FILE.test(f)))];
+  const scripts = [...BROWSER_FILES, 'model.js', 'config.js', ...exts].map((s) => `<script src="${s}" charset="utf-8"></script>`).join('\n');
+  const html = fs.readFileSync(path.join(dir, 'screen', 'index.html'), 'utf8');
+  fs.writeFileSync(path.join(lib, 'index.html'), html.replace(CORE_MARK, () => scripts));
 
   const modelJs = modelScript(model, config.model?.unit);
   fs.writeFileSync(path.join(lib, 'model.js'), modelJs);

@@ -12,8 +12,8 @@
 `node core/ott.mjs build [프로젝트 폴더]`가 `lib/`를 통째로 다시 만든다(`core/lib.mjs`).
 
 - 먼저 설정 검사를 돌리고, OBJ 해시(줄바꿈을 LF로 맞춘 sha256)가 `config.json`의 `model.hash`와 다르거나 없으면 아무것도 쓰지 않고 `ott-setup`을 안내한다.
-- 넣는 것: `core/`의 브라우저용 파일(`index.html`, `three.min.js`, `engine.js`, `viewer.js`), `model.js`(`window.OTT_MODEL`, 파서 버전, 좌표는 소수 둘째 자리로 반올림, 파츠별 꼭짓점과 면 인덱스), `config.js`(`window.OTT_CONFIG`), `ext/`·`screen/` 복사본, `ott-build.json`(만들 때의 `core/` 해시, OBJ 해시, 파서 버전). Node 스크립트는 넣지 않는다.
-- `index.html`의 `<!-- ott:ext -->` 자리에 설정 `extensions`의 파일을 `<script>`로 넣는다.
+- 넣는 것: `core/`의 브라우저용 파일(`three.min.js`, `engine.js`, `viewer.js`), `model.js`(`window.OTT_MODEL`, 파서 버전, 좌표는 소수 둘째 자리로 반올림, 파츠별 꼭짓점과 면 인덱스), `config.js`(`window.OTT_CONFIG`), `ext/` 복사본, 화면 파일(`screen/`의 파일을 `lib/` 바로 아래로), `ott-build.json`(만들 때의 `core/` 해시, OBJ 해시, 파서 버전). Node 스크립트는 넣지 않는다.
+- `lib/index.html`은 `screen/index.html`의 `<!-- ott:core -->` 자리에 고정 코드·모델·설정·확장 `<script>`를 넣은 것이다. `screen/`이 없으면 기본 레이아웃(`core/screen-default/`)을 먼저 복사한다. 화면 파일과 연결 약속은 [screen.md](screen.md).
 - `model.js`가 5MB를 넘으면 알린다(막지는 않는다).
 - `check`와 `review`는 `ott-build.json`의 `core/` 해시가 지금 `core/`와 다르면 "다시 구현하세요" 알림을 낸다.
 
@@ -28,10 +28,10 @@
 r155 이후 three.js는 색 관리가 켜져 있고 빛 세기가 물리 단위다. 옛 사례의 조명 값을 그대로 쓰면 어둡거나 바랜다. 뷰어는 r187에 맞춰 다음 값을 쓴다(`core/viewer.js`).
 
 - 출력 `SRGBColorSpace`, 톤 매핑 `NeutralToneMapping`, 노출 1
-- 배경 `#f3f2ef`
+- 캔버스는 투명하고 배경은 화면의 `view` CSS 배경이다(기본 레이아웃 `#f3f2ef`)
 - `HemisphereLight(#ffffff, #b8b2a8, 1.6)`, 주광 `DirectionalLight(#ffffff, 2.2)`(앞 위 오른쪽), 보조광 `DirectionalLight(#ffffff, 0.6)`(뒤 왼쪽)
-- 재질 `MeshStandardMaterial(#c9b79c, roughness 0.72, metalness 0)`, 양면
+- 재질 `MeshStandardMaterial(#c9b79c, roughness 0.72, metalness 0)`, 양면. 마감(`finishes[].color`, 선택 `roughness`·`metalness`)이 있으면 그 값
 
 ## 시험
 
-`tests/build.test.mjs`는 헤드리스 Chrome/Edge가 있으면(`OTT_BROWSER`로 경로 지정 가능) 첫 화면 스크린샷이 비어 있지 않은지 `file://`과 sandbox iframe(로컬 http) 두 경우로 본다. 브라우저가 없으면 그 두 시험만 건너뛴다.
+`tests/build.test.mjs`는 헤드리스 Chrome/Edge가 있으면(`OTT_BROWSER`로 경로 지정 가능) 첫 화면 스크린샷이 비어 있지 않은지 `file://`과 sandbox iframe(로컬 http) 두 경우로 본다. `tests/screen.test.mjs`는 `lib/`에 시험용 프로브를 넣어 기본 레이아웃을 조작하고(`--dump-dom`) 360×600·1280×800 레이아웃을 본다. 헤드리스 창은 폭 500보다 좁아지지 않아 360×600은 그 크기의 iframe으로 연다. 브라우저가 없으면 브라우저 시험만 건너뛴다.

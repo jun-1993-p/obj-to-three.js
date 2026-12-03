@@ -111,6 +111,12 @@ export function measure(config, m, amounts = {}) {
   return d * (unitScale(config) ?? 1);
 }
 
+// 잰 곳의 두 끝 좌표(OBJ 단위, 늘이는 양을 반영한 measure.axis 위 좌표) [from, to]. 화면의 치수선이 쓴다.
+export function measureEnds(config, m, amounts = {}) {
+  const bands = bandList(config);
+  return [mapCoord(bands, m.axis, m.from, amounts), mapCoord(bands, m.axis, m.to, amounts)];
+}
+
 // 풀어야 할 식: 슬라이더와 연동마다 { measure, adjust, target }
 function equations(config, values) {
   const eqs = [];

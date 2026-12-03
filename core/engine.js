@@ -1,4 +1,4 @@
-// engine.mjs sha256 c05b105daaa9e99e7f4b832699b7bd6005919ff728396b81291d00dded8bb777
+// engine.mjs sha256 e13ccb1d112b1d7f4d4ba7962ec930d78edcf8bb2e6a4e1c9ec8b621d31a534e
 // build/bundle.mjs로 만든 브라우저용 엔진, 손으로 고치지 않는다. engine.mjs를 고치면 npm run bundle.
 var OTT_ENGINE = (() => {
   var __defProp = Object.defineProperty;
@@ -40,6 +40,7 @@ var OTT_ENGINE = (() => {
     inBox: () => inBox,
     limits: () => limits,
     measure: () => measure,
+    measureEnds: () => measureEnds,
     planeAxes: () => planeAxes,
     quadrantRegions: () => quadrantRegions,
     solve: () => solve,
@@ -119,6 +120,10 @@ var OTT_ENGINE = (() => {
     const bands = bandList(config);
     const d = mapCoord(bands, m.axis, m.to, amounts) - mapCoord(bands, m.axis, m.from, amounts);
     return d * (unitScale(config) ?? 1);
+  }
+  function measureEnds(config, m, amounts = {}) {
+    const bands = bandList(config);
+    return [mapCoord(bands, m.axis, m.from, amounts), mapCoord(bands, m.axis, m.to, amounts)];
   }
   function equations(config, values) {
     const eqs = [];

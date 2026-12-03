@@ -3,61 +3,11 @@
 // 프로젝트는 정상 쌍을 임시 폴더에 복사하고 core/를 ott-setup처럼 넣은 뒤 config.json에 OBJ 해시를 적어 만든다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import zlib from 'node:zlib';
-import { spawnSync, spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const fixtures = path.join(root, 'tests', 'fixtures');
-const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
-const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
-
-// fixture + core/ 복사, edit({ cfg, obj, files }) 적용, 그 뒤의 OBJ로 model.hash를 적는다(hash: false면 안 적는다)
-function project(fixture, edit, { hash = true } = {}) {
-  const dir = tmp('ott-build-');
-  fs.cpSync(path.join(fixtures, fixture), dir, { recursive: true });
-  fs.cpSync(path.join(root, 'core'), path.join(dir, 'core'), { recursive: true });
-  const cfgPath = path.join(dir, 'config.json');
-  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-  const objPath = path.join(dir, cfg.model.obj);
-  const ctx = { cfg, obj: fs.readFileSync(objPath, 'utf8'), files: {} };
-  edit?.(ctx);
-  fs.writeFileSync(objPath, ctx.obj);
-  for (const [rel, text] of Object.entries(ctx.files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, rel), text);
-  }
-  if (hash) ctx.cfg.model.hash = sha(objPath);
-  fs.writeFileSync(cfgPath, JSON.stringify(ctx.cfg, null, 2));
-  return dir;
-}
-
-// 프로젝트 안의 core/ott.mjs로 돌린다(사용자가 하는 그대로)
-const ott = (cmd, dir) => {
-  const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), cmd, dir], { encoding: 'utf8' });
-  const lines = r.stdout.split('\n').filter(Boolean);
-  return { status: r.status, lines, out: r.stdout + r.stderr };
-};
-
-function filesUnder(dir, base = dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? filesUnder(p, base) : [path.relative(base, p).split(path.sep).join('/')];
-  });
-}
-
-// classic 스크립트를 window 하나만 있는 문맥에서 돌려 그 window를 이 문맥의 값으로 돌려준다
-function runScript(file) {
-  const ctx = { window: {} };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), ctx);
-  return JSON.parse(JSON.stringify(ctx.window));
-}
+import { root, sha, tmp, project, ott, filesUnder, runScript, browser, screenshot, drewSomething } from './helpers.mjs';
 
 const NOOP_EXT = 'OTT.extension({ contract: 1, transform(part, ctx) { return ctx.base; } });\n';
 
@@ -67,7 +17,7 @@ test('build: lib/에 브라우저 파일·model.js·config.js·기록이 생기�
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /lib\/를 만들었어요/);
   const files = filesUnder(path.join(dir, 'lib')).sort();
-  assert.deepEqual(files, ['config.js', 'engine.js', 'index.html', 'model.js', 'ott-build.json', 'three.min.js', 'viewer.js']);
+  assert.deepEqual(files, ['config.js', 'engine.js', 'index.html', 'model.js', 'ott-build.json', 'screen.css', 'screen.js', 'three.min.js', 'viewer.js']);
   for (const f of files) {
     const text = fs.readFileSync(path.join(dir, 'lib', f), 'utf8');
     assert.doesNotMatch(text, /^#!|\bimport\s.*\bfrom\s+['"]|require\(['"]node:/m, `${f}에 Node 스크립트 흔적`);
@@ -125,24 +75,24 @@ test('model.js: window.OTT_MODEL을 설정하는 classic 스크립트, 파서 �
   for (const p of m.parts) assert.equal(p.faces.length / 3, objTris.get(p.name), p.name);
 });
 
-test('build: ext/·screen/을 복사하고 설정의 확장 파일만 <script>로 넣는다', () => {
+test('build: ext/를 복사하고 설정의 확장 파일만 고정 코드 다음, 화면 스크립트 앞에 <script>로 넣는다', () => {
   const dir = project('table', (c) => {
     c.cfg.extensions = [{ file: 'ext/noop.js', parts: ['상판'] }];
     c.files['ext/noop.js'] = NOOP_EXT;
     c.files['ext/unused.js'] = NOOP_EXT;
-    c.files['screen/screen.css'] = 'body { color: red; }\n';
   });
   const r = ott('build', dir);
   assert.equal(r.status, 0, r.out);
   const lib = path.join(dir, 'lib');
-  for (const f of ['ext/noop.js', 'ext/unused.js', 'screen/screen.css']) {
+  for (const f of ['ext/noop.js', 'ext/unused.js']) {
     assert.equal(fs.readFileSync(path.join(lib, f), 'utf8'), fs.readFileSync(path.join(dir, f), 'utf8'), f);
   }
   const html = fs.readFileSync(path.join(lib, 'index.html'), 'utf8');
-  assert.match(html, /<script src="ext\/noop\.js"><\/script>/);
+  assert.match(html, /<script src="ext\/noop\.js" charset="utf-8"><\/script>/);
   assert.doesNotMatch(html, /unused\.js/);
-  // 확장은 모델·설정 다음에 읽힌다
-  assert.ok(html.indexOf('ext/noop.js') > html.indexOf('config.js'));
+  const at = (s) => html.indexOf(s);
+  assert.ok(at('viewer.js') < at('model.js') && at('model.js') < at('config.js') && at('config.js') < at('ext/noop.js'), html);
+  assert.ok(at('ext/noop.js') < at('screen.js'), html);
 });
 
 test('build: 다시 만들면 lib/를 통째로 덮어쓴다', () => {
@@ -240,90 +190,6 @@ test('core/engine.js: 지금 engine.mjs로 만든 것이다(아니면 npm run bu
   vm.runInNewContext(text, ctx);
   assert.equal(typeof ctx.OTT_ENGINE.deform, 'function');
 });
-
-// ---- 헤드리스 브라우저(있을 때만) ----
-
-function findBrowser() {
-  const env = process.env.OTT_BROWSER;
-  const candidates = env ? [env] : process.platform === 'win32'
-    ? [
-        'C:/Program Files/Google/Chrome/Application/chrome.exe',
-        'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-        'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-        'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-      ]
-    : process.platform === 'darwin'
-      ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
-      : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'];
-  return candidates.find((p) => fs.existsSync(p)) ?? null;
-}
-const browser = findBrowser();
-
-function screenshot(url) {
-  const out = path.join(tmp('ott-shot-'), 'shot.png');
-  return new Promise((resolve, reject) => {
-    const p = spawn(browser, [
-      '--headless=new', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', '--window-size=800,600',
-      '--virtual-time-budget=4000', `--screenshot=${out}`, url,
-    ], { stdio: 'ignore' });
-    const timer = setTimeout(() => p.kill(), 60000);
-    p.on('exit', () => {
-      clearTimeout(timer);
-      fs.existsSync(out) ? resolve(fs.readFileSync(out)) : reject(new Error('스크린샷을 못 찍었어요'));
-    });
-  });
-}
-
-// 8비트 RGB/RGBA, 비인터레이스 PNG만 읽는다(Chrome 스크린샷). 결과 { width, height, px(x, y) → [r,g,b] }
-function readPng(buf) {
-  let pos = 8, width, height, bpp;
-  const idat = [];
-  while (pos < buf.length) {
-    const len = buf.readUInt32BE(pos);
-    const type = buf.toString('latin1', pos + 4, pos + 8);
-    const data = buf.subarray(pos + 8, pos + 8 + len);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      assert.equal(data[8], 8, '8비트 PNG만 읽어요');
-      bpp = { 2: 3, 6: 4 }[data[9]];
-      assert.ok(bpp && data[12] === 0, 'RGB/RGBA 비인터레이스 PNG만 읽어요');
-    } else if (type === 'IDAT') idat.push(data);
-    pos += 12 + len;
-  }
-  const raw = zlib.inflateSync(Buffer.concat(idat));
-  const stride = width * bpp;
-  const img = Buffer.alloc(height * stride);
-  for (let y = 0; y < height; y++) {
-    const f = raw[y * (stride + 1)];
-    for (let x = 0; x < stride; x++) {
-      const cur = raw[y * (stride + 1) + 1 + x];
-      const a = x >= bpp ? img[y * stride + x - bpp] : 0;
-      const b = y ? img[(y - 1) * stride + x] : 0;
-      const c = x >= bpp && y ? img[(y - 1) * stride + x - bpp] : 0;
-      const pr = () => {
-        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      };
-      img[y * stride + x] = (cur + [0, a, b, (a + b) >> 1, f === 4 ? pr() : 0][f]) & 255;
-    }
-  }
-  return { width, height, px: (x, y) => [...img.subarray(y * stride + x * bpp, y * stride + x * bpp + 3)] };
-}
-
-// 3D가 그려졌는가: 화면 위쪽 2/3(3D 영역)에서 왼쪽 위 구석(배경)과 뚜렷이 다른 화소가 2% 넘는다
-function drewSomething(png) {
-  const { width, height, px } = readPng(png);
-  const bg = px(2, 2);
-  let differ = 0, total = 0;
-  for (let y = 0; y < (height * 2) / 3; y += 2) {
-    for (let x = 0; x < width; x += 2) {
-      total++;
-      if (px(x, y).some((v, i) => Math.abs(v - bg[i]) > 24)) differ++;
-    }
-  }
-  return differ / total;
-}
 
 // lib/만 다른 곳으로 옮긴다
 function builtLibElsewhere() {

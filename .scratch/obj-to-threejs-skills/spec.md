@@ -151,7 +151,7 @@ Status: ready-for-agent
 ### 사용자 프로젝트 구조
 - 조절기 제작 전용 폴더이고 조절기는 하나다. 파일·폴더 이름은 모두 영어다.
 - `obj/`(입력), `core/`(고정 코드, `ott-setup`이 설치, 파일 해시 `MANIFEST` 포함), `lib/`(올리는 조절기 폴더, 손으로 고치지 않고 다시 구현하면 덮어씀), `config.json`(설정 JSON 원본), `spec.md`(구현 명세), `screen/`(화면 파일), `ext/`(확장 변형·확장 검사 원본), `cases/`(사례 기록), `core.bak/`(옛 고정 코드 한 칸).
-- `lib/`는 `core/`의 브라우저용 파일 + `lib/model.js` + `ext/`·`screen/` 복사본으로 자립한다. Node 스크립트는 `lib/`에 복사하지 않는다.
+- `lib/`는 `core/`의 브라우저용 파일 + `lib/model.js` + `ext/` 복사본 + 화면 파일(`screen/`의 파일을 `lib/` 바로 아래로, skill-build 10)로 자립한다. Node 스크립트는 `lib/`에 복사하지 않는다.
 - 기본 레이아웃은 `screen/`이 없을 때만 복사한다(원본: 전역 `~/.ott/screen/`이 있고 약속 번호가 같으면 그것, 아니면 스킬 기본값). 고정 코드를 갱신해도 `screen/`은 건드리지 않는다.
 
 ### 실행 환경
@@ -245,12 +245,13 @@ Status: ready-for-agent
 
 **열린 결정(구현 중 확정)** — `to-tickets`에서 해당 티켓이 정해야 한다.
 - `build`(`model.js` 쓰기·`lib/` 복사), `manifest`(`MANIFEST` 해시), `attr-edit` 굽기를 진입점 하위 명령으로 둘지는 이번에 "하위 명령은 최소로"로 정했다. 위 일들은 `check`·`spec`·`review`·`embed` 안이나 AI 스킬 본문이 맡을지 구현 티켓이 정한다.
-- `config.json` 항목의 정확한 이름·필수 여부, `done`의 값, `ott.share`·`ott.submit` 등 연결 약속 함수 이름·값 형태, `attr-edit` 결과의 `op` 이름.
+- `config.json` 항목의 정확한 이름·필수 여부, `done`의 값, `attr-edit` 결과의 `op` 이름. (연결 약속 함수 이름·값 형태는 skill-build 10에서 확정, 아래)
 - (확정, skill-build 06) 확장 계약 약속 1: 설정 `extensions: [{ file, parts?, pairs?, params? }]`. `transform(part, ctx)`의 `part = { name, positions, box }`(면은 `positions`에 삼각형 순서로), `ctx = { values, defaults, params, base, parts }`(`parts`: 이름 → `{ name, positions, box, base }`). 반환은 같은 길이의 새 좌표 배열 또는 `{ vertices, faces: [[i,j,k], …] }`. `overlap(a, b, ctx)`의 `a, b = { name, positions, box }`, `ctx = { values, defaults, params }`, 답은 참/거짓.
 - (확정, skill-build 09) `lib/` 조립은 진입점 하위 명령 `build`(`node core/ott.mjs build`)가 맡는다. OBJ 해시는 `config.json`의 `model.hash`(줄바꿈을 LF로 맞춘 sha256)이고, 만들 때의 `core/` 해시는 `lib/ott-build.json`에 적는다. 설정은 `lib/config.js`(`window.OTT_CONFIG`)로 싣는다. 번들은 `npm run bundle`이 `core/three.min.js`·`core/engine.js`로 만든다. 자세한 것은 `docs/viewer.md`.
 - `config.json`에 형식 번호는 없다(25번)는 결정과 `attr-edit` 결과의 `format` 필드(18번)가 충돌한다. 결과 복사 JSON은 `base` 해시로 충분하므로 `format`을 쓰지 않는 쪽을 권한다.
 - `ott-setup`이 만들 프로젝트 `.gitignore`의 범위. 권장: `core.bak/`만 제외하고 `lib/`를 포함한 나머지는 커밋한다.
-- 기본 레이아웃을 `screen/`으로 복사하는 일을 어느 스킬이 하는지(`ott-setup` 또는 `ott-build`).
+- (확정, skill-build 10) 기본 레이아웃은 `node core/ott.mjs build`가 `screen/`이 없을 때만 `core/screen-default/`에서 복사한다(전역 `~/.ott/screen/`은 skill-build 16). 화면 파일은 `lib/` 바로 아래에 놓이고 `lib/index.html`은 `screen/index.html`의 `<!-- ott:core -->` 자리에 고정 코드 `<script>`를 넣은 것이다.
+- (확정, skill-build 10) 연결 약속 1: `OTT.start({ contract, view })` → `ott`. 읽기 `state()`·`subscribe(f)`, 바꾸기 `set(id, v)`·`commit()`·`setActive(id)`·`setFinish(id)`·`highlight(name)`, 버튼 `undo()`·`redo()`·`resetView()`·`setExploded(on)`·`fullscreen()`·`share()`·`submit()`(둘 다 payload `{ itemId, unit, values, finish, size }`를 돌려줌, 보내기는 12), 3D `setInsets({top,right,bottom,left})`·`dimensions({ show, text, onClick })`·`three.overlay`. 설정 `finishes: [{ id, label, color? }]`, `screen: { partList?: false, submit?: true }`. 상태 모양과 치수 id는 `docs/screen.md`.
 - 이 저장소 안의 스킬·고정 코드·번들 빌드·시험 폴더 구조.
 - `ott-ask`는 `ask-matt`를, `ott-setup`은 `setup-matt-pocock-skills`의 흐름(탐색 → 발견 보고 → 섹션별 질문 → 초안 확인 → 쓰기)을 본뜨되 의존하지 않는다. 이슈 트래커·트리아지 라벨 섹션은 뺀다.
 - 지도 Notes의 "to-spec 전에 폴더 구조를 다시 검토"는 [프로젝트 폴더 규약](issues/05-project-layout.md)의 트리를 최신으로 고쳐 마쳤다(`명세.md` → `spec.md`, `screen/`·`ext/`·`cases/`·`core.bak/` 추가, 영어 이름).

@@ -1,0 +1,94 @@
+/* 기본 레이아웃(D안): 꽉 찬 3D, 왼쪽에 떠 있는 버튼, 오른쪽 패널(좁으면 아래). 최소 360×600. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root {
+  --bg: #f3f2ef; --surface: #ffffff; --fg: #2b2a27; --muted: #77736b; --line: #e4e1db; --warn: #a35a14;
+  --accent: var(--ott-accent, #2f6aa8);
+  color-scheme: light;
+}
+:root[data-ott-theme="dark"] {
+  --bg: #1c1b19; --surface: #282724; --fg: #eeece8; --muted: #a29d94; --line: #3a3834; --warn: #e0a060;
+  color-scheme: dark;
+}
+html, body { margin: 0; height: 100%; }
+body {
+  position: relative; min-width: 360px; min-height: 600px; overflow: hidden;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  background: var(--bg); color: var(--fg);
+}
+button { font: inherit; color: inherit; }
+h1, h2, p { margin: 0; }
+
+#view { position: absolute; inset: 0; background: var(--bg); }
+
+/* 왼쪽 떠 있는 버튼 */
+#menu {
+  position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  background: var(--surface); border-radius: 14px; box-shadow: 0 2px 12px rgb(0 0 0 / .12);
+}
+#menu button {
+  width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 10px;
+  background: none; cursor: pointer;
+}
+#menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+#menu button[aria-pressed="true"] { color: var(--accent); }
+#menu button:disabled { opacity: .3; cursor: default; }
+#menu svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#menu .only-narrow { display: none; }
+
+/* 오른쪽 패널 */
+#panel {
+  position: absolute; right: 16px; top: 16px; bottom: 16px; width: 300px; overflow: auto;
+  display: flex; flex-direction: column; gap: 18px; padding: 18px;
+  background: var(--surface); border-radius: 16px; box-shadow: 0 2px 16px rgb(0 0 0 / .12);
+}
+#name { font-size: 16px; font-weight: 700; }
+#size { margin-top: 2px; color: var(--muted); font-variant-numeric: tabular-nums; }
+h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+
+#sliders { display: grid; gap: 16px; }
+.slider { display: grid; gap: 4px; }
+.slider .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.slider .head label { font-weight: 600; }
+.slider .num { font-variant-numeric: tabular-nums; }
+.slider .num output { font-weight: 700; }
+.slider .num span { color: var(--muted); margin-left: 2px; }
+.slider input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.slider .foot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); min-height: 17px; }
+.slider .why { color: var(--warn); }
+.slider.active .head label { color: var(--accent); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: none;
+}
+.chips button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.chips i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgb(0 0 0 / .15); }
+
+#parts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+#parts li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+#parts li button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+
+.primary {
+  position: sticky; bottom: 0; margin-top: auto; padding: 12px; box-shadow: 0 0 0 6px var(--surface), 0 18px 0 6px var(--surface); border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--accent); color: #fff; font-weight: 700;
+}
+
+/* 치수 이름표: 고정 코드가 만들고 자리를 잡는다. 모양만 여기서 정한다. 선 색은 이름표 글자색을 따른다. */
+.ott-dim {
+  padding: 2px 7px; border-radius: 6px; cursor: pointer; font-size: 12px; font-variant-numeric: tabular-nums;
+  background: var(--surface); color: var(--muted); border: 1px solid var(--line);
+}
+.ott-dim[data-active] { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+.ott-notice { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: 10; }
+
+/* 좁은 화면: 버튼은 왼쪽 위 가로줄, 패널은 아래 */
+@media (max-width: 720px) {
+  #menu { left: 8px; top: 8px; transform: none; flex-direction: row; flex-wrap: wrap; right: 8px; width: fit-content; max-width: calc(100% - 16px); }
+  #menu button { width: 38px; height: 38px; }
+  #menu .only-narrow { display: grid; }
+  #panel { left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-height: 48%; padding: 14px; gap: 14px; }
+  .primary { margin-top: 0; }
+}

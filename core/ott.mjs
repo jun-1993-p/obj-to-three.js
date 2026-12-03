@@ -6,7 +6,7 @@
 //       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
 //       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교. 오류가 있으면 종료 상태 1.
 //       build         설정 검사를 통과하고 OBJ 해시가 config.json(model.hash)과 같으면 lib/를 만든다(lib.mjs).
-//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다.
+//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 복사한다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
@@ -15,7 +15,7 @@ import { loadExtensions } from './ext-load.mjs';
 import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } from './spec.mjs';
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
-import { assembleLib, checkBuildRecord, objHashProblem } from './lib.mjs';
+import { assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems } from './lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
@@ -66,6 +66,8 @@ function build(dir) {
     const problem = objHashProblem(dir, config);
     if (problem) out.push(problem);
   }
+  // 화면 파일: 없으면 기본 레이아웃을 복사하고, lib/로 조립될 수 있는지 본다
+  if (!out.some((f) => f.level === '오류')) out.push(...ensureScreen(dir), ...screenProblems(dir));
   if (out.some((f) => f.level === '오류')) {
     report(out);
     console.log('오류 때문에 lib/를 만들지 않았어요.');

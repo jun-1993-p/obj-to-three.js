@@ -3,18 +3,21 @@
 // 명령: check         설정 JSON(config.json)을 OBJ와 맞춰 검사한다. 오류가 있으면 종료 상태 1.
 //       spec          config.json에서 spec.md(구현 명세)의 표·작업 목록·설정 블록을 만든다. AI 문장은 남기고 체크는 비운다.
 //       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
+//       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교. 오류가 있으면 종료 상태 1.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
 import { checkConfig, formatFinding } from './config-check.mjs';
 import { loadExtensions } from './ext-load.mjs';
 import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } from './spec.mjs';
+import { reviewValues } from './review.mjs';
+import { checkManifest } from './manifest.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
 const dirArg = rest.find((a) => !a.startsWith('--'));
 
-// 결과: { findings, config, model }. withExtensions가 false면 ext/ 파일은 읽지 않는다
+// 결과: { findings, config, model, exts }. withExtensions가 false면 ext/ 파일은 읽지 않는다
 // (spec은 ott-build가 ext/를 쓰기 전에도 돌기 때문이다).
 function check(dir, { withExtensions = true } = {}) {
   let config;
@@ -48,7 +51,23 @@ function check(dir, { withExtensions = true } = {}) {
     exts = loaded.exts;
     for (const e of loaded.errors) extra.push({ level: '오류', path: e.path, msg: e.msg });
   }
-  return { findings: [...checkConfig(config, model, exts), ...extra], config, model };
+  return { findings: [...checkConfig(config, model, exts), ...extra], config, model, exts };
+}
+
+// 실행 비교: 설정 검사 → (오류가 없으면) 슬라이더 값·형상 점검 → 고정 코드 MANIFEST 비교.
+// 화면(브라우저) 확인은 여기서 하지 않는다.
+function reviewCmd(dir) {
+  const { findings, config, model, exts } = check(dir);
+  const out = [...findings];
+  if (findings.some((f) => f.level === '오류')) {
+    console.log('설정 검사 오류가 있어 슬라이더 값·형상 점검을 하지 않았어요. ott-plan으로 설정을 고치세요.');
+  } else if (model) {
+    const r = reviewValues(config, model, exts ?? {});
+    for (const line of r.points) console.log(line);
+    out.push(...r.findings);
+  }
+  out.push(...checkManifest(path.join(dir, 'core')));
+  return report(out);
 }
 
 function report(findings) {
@@ -113,7 +132,7 @@ function specCheck(dir) {
   return errors;
 }
 
-const KNOWN_FLAGS = { spec: ['--check'], check: [] };
+const KNOWN_FLAGS = { spec: ['--check'], check: [], review: [] };
 const unknown = [...flags].filter((f) => !(KNOWN_FLAGS[command] ?? []).includes(f));
 
 if (unknown.length && command in KNOWN_FLAGS) {
@@ -124,8 +143,11 @@ if (unknown.length && command in KNOWN_FLAGS) {
   process.exitCode = flags.has('--check') ? (specCheck(dir) ? 1 : 0) : spec(dir);
 } else if (command === 'check') {
   process.exitCode = report(check(path.resolve(dirArg ?? '.')).findings) ? 1 : 0;
+} else if (command === 'review') {
+  process.exitCode = reviewCmd(path.resolve(dirArg ?? '.')) ? 1 : 0;
 } else {
   console.error('사용법: node core/ott.mjs check [프로젝트 폴더]');
   console.error('       node core/ott.mjs spec [--check] [프로젝트 폴더]');
+  console.error('       node core/ott.mjs review [프로젝트 폴더]');
   process.exitCode = 2;
 }

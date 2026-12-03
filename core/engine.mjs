@@ -691,9 +691,9 @@ function brokenRule(config, ctx, f) {
 }
 
 // 슬라이더 값 묶음에서 막은 원인. 막히지 않으면 null.
-// 확장이 오류를 내면 { kind: 'ext', label, file }로 막는다: 그래서 한계는 마지막 멀쩡한 값에서 멈춘다.
+// 확장이 오류를 내면 { kind: 'ext', label, file, detail(파일 이름으로 시작하는 오류 문장) }로 막는다: 그래서 한계는 마지막 멀쩡한 값에서 멈춘다.
 function blockedBy(config, ctx, values) {
-  return orOnExtensionError(() => blockedAt(config, ctx, values), (e) => ({ kind: 'ext', label: `확장 오류: ${e.message}`, file: e.file }));
+  return orOnExtensionError(() => blockedAt(config, ctx, values), (e) => ({ kind: 'ext', label: `확장 오류: ${e.message}`, file: e.file, detail: e.message }));
 }
 
 function blockedAt(config, ctx, values) {
@@ -767,6 +767,12 @@ function sliderLimit(config, ctx, values, id) {
   const down = reach(blocked, from, lo, loWhy, stepsFor(config, ctx, values, id, from, lo));
   const up = reach(blocked, from, hi, hiWhy, stepsFor(config, ctx, values, id, from, hi));
   return { value, min: down.at, max: up.at, minWhy: down.why, maxWhy: up.why };
+}
+
+// 슬라이더 값 묶음(없는 id는 원본 값)에서 막은 원인 { kind, label, file?, detail? }. 막히지 않으면 null.
+// 바깥 범위와 최소 두께는 보지 않는다(한계 끝의 원인일 뿐 값 하나를 막지 않는다). review가 쓴다.
+export function whyBlocked(config, model, values = {}, exts = {}) {
+  return blockedBy(config, limitContext(config, model, exts), values);
 }
 
 // 슬라이더 값(시작값 등)을 한계 안으로 맞춘다. 설정의 슬라이더 순서대로 하나씩 맞추며,

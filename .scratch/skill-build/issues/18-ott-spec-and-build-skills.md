@@ -4,6 +4,8 @@
 
 **Blocked by:** 07 `spec` 명령, 09 three.js 번들과 뷰어 뼈대, 14 `ott-setup`과 코어 갱신
 
+**설계 기록:** [구현 명세 체크리스트 형식](../../obj-to-threejs-skills/issues/12-spec-checklist.md), [`ott-build`가 남기던 기록의 자리](../../obj-to-threejs-skills/issues/23-build-records.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] `spec.md`가 없으면 `ott-build`가 실행되지 않고 `ott-spec`을 안내한다.

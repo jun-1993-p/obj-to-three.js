@@ -4,6 +4,8 @@
 
 **Blocked by:** 01 파서와 설정 검사 뼈대, 08 `review` 값·형상 검사
 
+**설계 기록:** [스킬 구성과 단계 연결](../../obj-to-threejs-skills/issues/04-skill-structure.md), [프로젝트 폴더 규약](../../obj-to-threejs-skills/issues/05-project-layout.md), [설정 JSON과 고정 코드의 버전 관리](../../obj-to-threejs-skills/issues/25-versioning.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 빈 폴더에서 `ott-setup`을 따르면 `obj/`, `core/`(+`MANIFEST`), 기록 문서, `AGENTS.md` 블록이 생기고 `check`가 돈다.

@@ -4,6 +4,8 @@
 
 **Blocked by:** 02 예외적인 OBJ 처리, 03 구간과 슬라이더 풀이, 14 `ott-setup`과 코어 갱신
 
+**설계 기록:** [파츠 구분 단계의 방식](../../obj-to-threejs-skills/issues/07-part-naming.md), [슬라이더 구성 단계의 방식](../../obj-to-threejs-skills/issues/08-slider-setup.md), [예외적인 OBJ의 처리](../../obj-to-threejs-skills/issues/26-irregular-obj.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 합성 OBJ 하나로 스킬 흐름을 따라가면 `check`를 통과하는 `config.json`이 나온다(AI 층 시험은 사람이 돌림, 합격은 검사기 통과뿐).

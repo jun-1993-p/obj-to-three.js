@@ -4,6 +4,8 @@
 
 **Blocked by:** 12 통로와 시작값, 14 `ott-setup`과 코어 갱신
 
+**설계 기록:** [붙이기 안내 wizard](../../obj-to-threejs-skills/issues/14-embed-wizard.md), [내보내기 통로 형식](../../obj-to-threejs-skills/issues/10-export-channel.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 마법사가 4단계만 사람에게 묻고 각 단계 확인 뒤에만 다음으로 간다.

@@ -4,6 +4,8 @@
 
 **Blocked by:** 10 `ott` 연결 약속과 기본 레이아웃
 
+**설계 기록:** [뷰어 틀과 박스 형태](../../obj-to-threejs-skills/issues/09-viewer-box.md), [고정 엔진이 맡을 기능](../../obj-to-threejs-skills/issues/06-engine-scope.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 합성 모델에서 분해 배치 계산이 파츠 상자 겹침 없음을 시험으로 보인다(Node).

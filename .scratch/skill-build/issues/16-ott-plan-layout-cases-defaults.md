@@ -4,6 +4,8 @@
 
 **Blocked by:** 15 `ott-plan` 파츠와 슬라이더, 10 `ott` 연결 약속과 기본 레이아웃
 
+**설계 기록:** [레이아웃 수정 스킬의 범위](../../obj-to-threejs-skills/issues/19-layout-edit.md), [사례 자료 활용 방식](../../obj-to-threejs-skills/issues/15-case-usage.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 미정이 없어도 처음 실행이면 레이아웃을 묻고, 기본값 유지도 미정 없이 `config.json`의 `layout`에 기록된다.

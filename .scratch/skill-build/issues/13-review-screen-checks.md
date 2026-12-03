@@ -4,6 +4,8 @@
 
 **Blocked by:** 08 `review` 값·형상 검사, 10 `ott` 연결 약속과 기본 레이아웃, 12 통로와 시작값
 
+**설계 기록:** [코드 리뷰 단계의 검사 항목](../../obj-to-threejs-skills/issues/13-review-checks.md), [화면 파일과 고정 코드의 연결 약속](../../obj-to-threejs-skills/issues/20-screen-contract.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 일부러 망가뜨린 화면 파일(`ott` 밖 사용, 표시 누락, 외부 요청)이 각각 정해진 판정으로 잡힌다.

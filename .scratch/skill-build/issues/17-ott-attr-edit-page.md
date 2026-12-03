@@ -4,6 +4,8 @@
 
 **Blocked by:** 09 three.js 번들과 뷰어 뼈대, 07 `spec` 명령
 
+**설계 기록:** [수정 페이지의 모양과 결과 형식](../../obj-to-threejs-skills/issues/18-attr-edit-page.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 구운 HTML이 `file://`에서 열려 3D와 미정 카드가 보인다(헤드리스 확인, 없으면 건너뜀).

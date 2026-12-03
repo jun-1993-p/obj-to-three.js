@@ -57,6 +57,7 @@ export function runScript(file) {
 
 // ---- 헤드리스 브라우저(있을 때만) ----
 
+// CI(GPU 없음)에서는 WebGL 2를 소프트웨어(SwiftShader)로 그린다. 최근 Chrome은 그러려면 --enable-unsafe-swiftshader가 필요하다.
 export function findBrowser() {
   const env = process.env.OTT_BROWSER;
   const candidates = env ? [env] : process.platform === 'win32'
@@ -77,7 +78,7 @@ export function screenshot(url, [w, h] = [800, 600]) {
   const out = path.join(tmp('ott-shot-'), 'shot.png');
   return new Promise((resolve, reject) => {
     const p = spawn(browser, [
-      '--headless=new', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', `--window-size=${w},${h}`,
+      '--headless=new', '--enable-unsafe-swiftshader', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', `--window-size=${w},${h}`,
       '--virtual-time-budget=4000', `--screenshot=${out}`, url,
     ], { stdio: 'ignore' });
     const timer = setTimeout(() => p.kill(), 60000);
@@ -144,7 +145,7 @@ export function drewSomething(png) {
 export function dumpDom(url, [w, h] = [1280, 800], budget = 6000) {
   return new Promise((resolve, reject) => {
     const p = spawn(browser, [
-      '--headless=new', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', `--window-size=${w},${h}`,
+      '--headless=new', '--enable-unsafe-swiftshader', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', `--window-size=${w},${h}`,
       '--allow-file-access-from-files', `--virtual-time-budget=${budget}`, '--dump-dom', url,
     ], { stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';

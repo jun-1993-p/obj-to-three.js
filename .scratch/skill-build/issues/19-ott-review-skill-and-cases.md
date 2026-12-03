@@ -4,6 +4,8 @@
 
 **Blocked by:** 08 `review` 값·형상 검사, 13 `review` 화면 검사, 18 `ott-spec`과 `ott-build` 스킬
 
+**설계 기록:** [코드 리뷰 단계의 검사 항목](../../obj-to-threejs-skills/issues/13-review-checks.md), [사례 자료 활용 방식](../../obj-to-threejs-skills/issues/15-case-usage.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
+
 **Status:** ready-for-agent
 
 - [ ] 일부러 어긋나게 만든 `ext/`·`screen/`이 최대 3번 안에 고쳐지거나 남은 항목이 사용자에게 보고된다.

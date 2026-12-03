@@ -244,8 +244,8 @@ test('구간과 슬라이더 모양이 틀리면 고칠 곳을 알려 준다', (
   assert.ok(f.some((l) => l.startsWith('[오류] /sliders/width/also/0/measure: { "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.')), r.out);
 });
 
-test('따라 바뀌는 치수가 없는 슬라이더를 가리키면 [오류]', () => {
-  const r = check(project('sized-table', ({ cfg }) => { cfg.follows.apron.with = ['widht']; }));
+test('따라 바뀌는 치수의 재는 곳이 틀리면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => { cfg.follows.apron.measure = { axis: 'x', to: 39 }; }));
   assert.equal(r.status, 1);
-  assert.ok(findings(r).includes("[오류] /follows/apron/with: 슬라이더 'widht'가 없어요. 있는 슬라이더: width, height, top"), r.out);
+  assert.ok(findings(r).includes('[오류] /follows/apron/measure: { "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.'), r.out);
 });

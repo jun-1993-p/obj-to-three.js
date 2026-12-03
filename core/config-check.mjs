@@ -183,14 +183,9 @@ function checkBands(config, model, err) {
   if (follows !== undefined && !isObj(follows)) err('/follows', '치수 id를 키로 하는 { } 객체여야 해요.');
   for (const [id, f] of Object.entries(isObj(follows) ? follows : {})) {
     const at = '/follows/' + esc(id);
-    if (!isObj(f)) { err(at, '{ "label", "measure", "with" } 모양으로 적으세요.'); continue; }
+    if (!isObj(f)) { err(at, '{ "label", "measure" } 모양으로 적으세요.'); continue; }
     if (!f.label) err(at + '/label', '치수 이름이 없어요. 추가하세요.');
     if (!isMeasure(f.measure)) err(at + '/measure', MEASURE_SHAPE);
-    if (f.with !== undefined) {
-      const ids = isObj(sliders) ? Object.keys(sliders) : [];
-      if (!Array.isArray(f.with)) err(at + '/with', '따르는 슬라이더 id 목록으로 적으세요.');
-      else for (const w of f.with) if (!ids.includes(w)) err(at + '/with', `슬라이더 '${w}'가 없어요. 있는 슬라이더: ${ids.join(', ')}`);
-    }
   }
 
   // 풀이: 모양이 모두 맞을 때만 본다

@@ -68,7 +68,7 @@ build(path.join(here, 'sized-table'), 'test-sized-table', '치수 조절 탁자'
     top: { label: '상판 두께', measure: { axis: 'z', from: 67, to: 70 }, adjust: 'top', min: 20, max: 60, step: 1 },
   },
   follows: {
-    apron: { label: '에이프런 길이', measure: { axis: 'x', from: -39, to: 39 }, with: ['width'] },
+    apron: { label: '에이프런 길이', measure: { axis: 'x', from: -39, to: 39 } },
   },
 });
 

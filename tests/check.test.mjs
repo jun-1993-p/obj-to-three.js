@@ -198,7 +198,7 @@ test('폭 0 구간이 파츠 사이 빈 곳에 있으면 통과한다', () => {
     ctx.obj = obj;
     ctx.cfg.parts = { 왼쪽: { role: '왼쪽', box: [[-10, 0, 0], [-1, 5, 0]] }, 오른쪽: { role: '오른쪽', box: [[1, 0, 0], [10, 5, 0]] } };
     ctx.cfg.bands = { gap: { axis: 'x', range: [0, 0], grow: 'gap', moves: 'after', label: '사이' } };
-    ctx.cfg.sliders = { length: { label: '길이', measure: { axis: 'x', from: -10, to: 10 }, adjust: 'gap' } };
+    ctx.cfg.sliders = { length: { label: '길이', measure: { axis: 'x', from: -10, to: 10 }, adjust: 'gap', min: 100, max: 400 } };
   });
   const r = check(dir);
   assert.deepEqual(findings(r), []);
@@ -242,6 +242,83 @@ test('구간과 슬라이더 모양이 틀리면 고칠 곳을 알려 준다', (
   assert.ok(f.some((l) => l.startsWith("[오류] /bands/depth/moves: 'left'를 몰라요. after, both, before 중 하나를 쓰세요.")), r.out);
   assert.ok(f.some((l) => l.startsWith('[오류] /bands/height/range: [시작, 끝] 숫자 두 개를 시작 ≤ 끝으로 적으세요.')), r.out);
   assert.ok(f.some((l) => l.startsWith('[오류] /sliders/width/also/0/measure: { "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.')), r.out);
+});
+
+// ---- 한계: 두께 하한, 간섭용 상자, 부착 관계 ----
+
+test('두께 하한이 원본보다 낮은데 사람 확인(marks의 user)이 없으면 [오류], 있으면 통과', () => {
+  // 상판 두께 원본은 30mm이고 min은 20mm
+  const bad = check(project('sized-table', ({ cfg }) => { cfg.sliders.top.thickness = true; }));
+  assert.equal(bad.status, 1);
+  assert.ok(findings(bad).includes('[오류] /sliders/top/min: 두께 하한 20이 원본 30보다 낮아요. min을 지우거나, 사람이 확인했으면 /marks에 user로 적으세요.'), bad.out);
+
+  const open = check(project('sized-table', ({ cfg }) => {
+    cfg.sliders.top.thickness = true;
+    cfg.marks = { '/sliders/top/min': { open: 'AI가 추측' } };
+  }));
+  assert.equal(open.status, 1, open.out);
+
+  const good = check(project('sized-table', ({ cfg }) => {
+    cfg.sliders.top.thickness = true;
+    cfg.marks = { '/sliders/top/min': { user: '상판 두께는 20mm까지 얇게 해도 돼요' } };
+  }));
+  assert.deepEqual(findings(good), []);
+  assert.equal(good.status, 0);
+});
+
+test('바깥 범위: max는 늘 적고, min은 두께 슬라이더만 생략할 수 있다', () => {
+  const r = check(project('sized-table', ({ cfg }) => {
+    delete cfg.sliders.height.max;
+    delete cfg.sliders.width.min;
+    cfg.sliders.height.min = 'abc';
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  assert.ok(f.includes('[오류] /sliders/height/max: 바깥 범위의 최댓값(mm)을 숫자로 적으세요.'), r.out);
+  assert.ok(f.includes('[오류] /sliders/height/min: 바깥 범위의 최솟값(mm)을 숫자로 적으세요.'), r.out);
+  assert.ok(f.includes('[오류] /sliders/width/min: 바깥 범위의 최솟값(mm)을 숫자로 적으세요.'), r.out);
+
+  const thin = check(project('sized-table', ({ cfg }) => { cfg.sliders.top.thickness = true; delete cfg.sliders.top.min; }));
+  assert.deepEqual(findings(thin), []);
+});
+
+test('바깥 범위가 원본 값을 담지 않으면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => { cfg.sliders.height.max = 650; }));
+  assert.equal(r.status, 1);
+  assert.ok(findings(r).includes('[오류] /sliders/height: 원본 700이 바깥 범위 500~650 밖이에요. 범위를 넓히세요.'), r.out);
+});
+
+test('간섭용 상자(hitboxes): 모양이 틀리거나 파츠의 꼭짓점이 하나도 없으면 [오류]', () => {
+  const r = check(project('sized-table', ({ cfg }) => {
+    cfg.parts['상판'].hitboxes = [[1, 2, 3]];
+    cfg.parts['다리 1'].hitboxes = [[[-45, -30, 0], [-39, -24, 30]], [[100, 100, 100], [101, 101, 101]]];
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  assert.ok(f.includes('[오류] /parts/상판/hitboxes/0: [[x0,y0,z0],[x1,y1,z1]] 모양으로 시작 ≤ 끝이 되게 적으세요.'), r.out);
+  assert.ok(f.includes("[오류] /parts/다리 1/hitboxes/1: 상자 안에 '다리 1'의 꼭짓점이 없어요. 파츠의 속 빈 곳을 피해 벽을 감싸게 적으세요."), r.out);
+  assert.ok(!f.some((l) => l.startsWith('[오류] /parts/다리 1/hitboxes/0')), r.out);
+});
+
+test('부착 관계(rules): 모르는 종류·없는 파츠·원본에서부터 어긋난 관계는 [오류], 맞으면 통과', () => {
+  const r = check(project('sized-table', ({ cfg }) => {
+    cfg.rules = [
+      { kind: 'glue', part: '상판', of: '다리 1' },
+      { kind: 'inside', part: '없음', of: '상판', axis: 'q' },
+      { kind: 'inside', part: '에이프런 1', of: '다리 1', axis: 'x' },
+    ];
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  assert.ok(f.includes("[오류] /rules/0/kind: 'glue'를 몰라요. inside 중 하나를 쓰세요."), r.out);
+  assert.ok(f.includes("[오류] /rules/1/part: 파츠 '없음'이 없어요. /parts에 있는 원래 이름을 쓰세요."), r.out);
+  assert.ok(f.includes("[오류] /rules/1/axis: 'q'를 몰라요. x, y, z 중 하나를 쓰세요."), r.out);
+  assert.ok(f.includes('[오류] /rules/2: 원본에서부터 지켜지지 않아요. 파츠나 축을 고치세요.'), r.out);
+
+  const good = check(project('sized-table', ({ cfg }) => {
+    cfg.rules = [{ kind: 'inside', part: '에이프런 1', of: '상판', axis: 'x', label: '에이프런은 상판 아래' }];
+  }));
+  assert.deepEqual(findings(good), []);
 });
 
 test('따라 바뀌는 치수의 재는 곳이 틀리면 [오류]', () => {

@@ -1,10 +1,9 @@
 // 설정 JSON 검사기. 결과는 [{ level: '오류'|'알림', path, msg }].
 // path는 JSON 포인터(/parts/다리 1/box)이고 msg는 사람이 바로 고칠 수 있는 한 문장이다.
 import { boxOf } from './obj.mjs';
-import { AXES, MOVES, UNIT_MM, measure, solve } from './engine.mjs';
+import { AXES, BOX_TOLERANCE, MOVES, RULE_KINDS, UNIT_MM, inBox, measure, solve } from './engine.mjs';
 
 const UNITS = Object.keys(UNIT_MM);
-const BOX_TOLERANCE = 0.005;
 
 export const esc = (s) => String(s).replace(/~/g, '~0').replace(/\//g, '~1');
 const unesc = (s) => s.replace(/~1/g, '/').replace(/~0/g, '~');
@@ -92,10 +91,12 @@ export function checkConfig(config, model) {
       if (!got || got.length !== 6 || got.some((v, i) => !(Math.abs(v - want[i]) <= BOX_TOLERANCE))) {
         err(at + '/box', `OBJ와 어긋나요. ${JSON.stringify(box.map((p) => p.map(round)))}로 적으세요.`);
       }
+      checkHitboxes(part.hitboxes, at + '/hitboxes', name, geo.positions, err);
     }
   }
 
   checkBands(config, model, err);
+  checkRules(config, model, err);
 
   // marks: 가리키는 경로가 있어야 한다
   if (config.marks !== undefined) {
@@ -160,6 +161,11 @@ function checkBands(config, model, err) {
     const at = '/sliders/' + esc(id);
     if (!isObj(s)) { bad(at, '{ "label", "measure", "adjust" } 모양으로 적으세요.'); continue; }
     if (!s.label) err(at + '/label', '슬라이더 이름이 없어요. 추가하세요.');
+    // 바깥 범위: 한계 계산은 이 안에서만 찾는다. 두께 슬라이더는 min을 생략하면 원본이 하한이다.
+    if (!Number.isFinite(s.max)) err(at + '/max', '바깥 범위의 최댓값(mm)을 숫자로 적으세요.');
+    if (s.thickness ? s.min !== undefined && !Number.isFinite(s.min) : !Number.isFinite(s.min)) {
+      err(at + '/min', '바깥 범위의 최솟값(mm)을 숫자로 적으세요.');
+    }
     if (s.also !== undefined && !Array.isArray(s.also)) bad(at + '/also', '[{ "measure": ..., "adjust": ... }] 목록으로 적으세요.');
     const entries = [[at, s], ...(Array.isArray(s.also) ? s.also.map((o, j) => [`${at}/also/${j}`, o]) : [])];
     for (const [p, o] of entries) {
@@ -200,6 +206,79 @@ function checkBands(config, model, err) {
   if (!dead && pending.length && !solve(config).ok) {
     err('/sliders', '슬라이더끼리 같은 치수를 정해서 풀 수 없어요. 겹치는 슬라이더를 합치거나 재는 곳을 고치세요.');
   }
+
+  // 바깥 범위와 두께 하한은 mm라 단위가 정해졌을 때만 원본과 견준다
+  if (UNIT_MM[config.model?.unit] === undefined) return;
+  for (const [id, s] of Object.entries(sliders ?? {})) {
+    const at = '/sliders/' + esc(id);
+    const d0 = round(measure(config, s.measure));
+    const lo = Number.isFinite(s.min) ? s.min : s.thickness ? d0 : undefined;
+    // 두께 하한: 원본보다 낮추려면 사람의 확인이 있어야 한다
+    const mark = isObj(config.marks) ? config.marks[at + '/min'] : undefined;
+    if (s.thickness && lo < d0 - BOX_TOLERANCE && !(isObj(mark) && mark.user)) {
+      err(at + '/min', `두께 하한 ${s.min}이 원본 ${d0}보다 낮아요. min을 지우거나, 사람이 확인했으면 /marks에 user로 적으세요.`);
+    }
+    if (lo !== undefined && Number.isFinite(s.max) && (d0 < lo - BOX_TOLERANCE || d0 > s.max + BOX_TOLERANCE)) {
+      err(at, `원본 ${d0}이 바깥 범위 ${lo}~${s.max} 밖이에요. 범위를 넓히세요.`);
+    }
+  }
+}
+
+// 부착 관계: 종류마다 RULE_KINDS가 정한 항목을 보고, 원본에서 지켜지는지 본다
+function checkRules(config, model, err) {
+  const rules = config.rules;
+  if (rules === undefined) return;
+  if (!Array.isArray(rules)) {
+    err('/rules', '[{ "kind": ..., ... }] 목록으로 적으세요.');
+    return;
+  }
+  const known = isObj(config.parts) ? config.parts : {};
+  const geo = new Map((model?.parts ?? []).map((p) => [p.name, p.positions]));
+  rules.forEach((r, i) => {
+    const at = `/rules/${i}`;
+    if (!isObj(r)) { err(at, '{ "kind": ..., ... } 모양으로 적으세요.'); return; }
+    const kind = Object.hasOwn(RULE_KINDS, r.kind) ? RULE_KINDS[r.kind] : null;
+    if (!kind) {
+      err(at + '/kind', `'${r.kind ?? ''}'를 몰라요. ${Object.keys(RULE_KINDS).join(', ')} 중 하나를 쓰세요.`);
+      return;
+    }
+    let ok = true;
+    for (const f of kind.parts) {
+      if (typeof r[f] !== 'string' || !Object.hasOwn(known, r[f]) || !geo.has(r[f])) {
+        err(`${at}/${f}`, `파츠 '${r[f] ?? ''}'이 없어요. /parts에 있는 원래 이름을 쓰세요.`);
+        ok = false;
+      }
+    }
+    if (kind.axis && !Object.hasOwn(AXES, r.axis)) {
+      err(at + '/axis', `'${r.axis ?? ''}'를 몰라요. ${Object.keys(AXES).join(', ')} 중 하나를 쓰세요.`);
+      ok = false;
+    }
+    if (ok && model && !kind.holds(r, (name) => boxOf(geo.get(name)))) {
+      err(at, '원본에서부터 지켜지지 않아요. 파츠나 축을 고치세요.');
+    }
+  });
+}
+
+// 간섭용 상자: 속 빈 파츠를 벽마다 상자로 나눠 적는다. 상자마다 그 파츠의 꼭짓점이 있어야 한다.
+function checkHitboxes(hitboxes, at, name, positions, err) {
+  if (hitboxes === undefined) return;
+  if (!Array.isArray(hitboxes)) {
+    err(at, '[[[x0,y0,z0],[x1,y1,z1]], ...] 상자 목록으로 적으세요.');
+    return;
+  }
+  hitboxes.forEach((hb, k) => {
+    const p = `${at}/${k}`;
+    const corner = (c) => Array.isArray(c) && c.length === 3 && c.every(Number.isFinite);
+    if (!Array.isArray(hb) || hb.length !== 2 || !hb.every(corner) || [0, 1, 2].some((a) => hb[0][a] > hb[1][a])) {
+      err(p, '[[x0,y0,z0],[x1,y1,z1]] 모양으로 시작 ≤ 끝이 되게 적으세요.');
+      return;
+    }
+    let any = false;
+    for (let i = 0; i < positions.length && !any; i += 3) {
+      any = inBox(hb, positions, i);
+    }
+    if (!any) err(p, `상자 안에 '${name}'의 꼭짓점이 없어요. 파츠의 속 빈 곳을 피해 벽을 감싸게 적으세요.`);
+  });
 }
 
 // 삼각형 하나라도 평면(축 a의 값 c)을 지나거나 닿으면 true

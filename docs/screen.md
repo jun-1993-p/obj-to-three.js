@@ -89,6 +89,18 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 - 테마는 `:root[data-ott-theme="dark"]`, 강조색은 CSS 변수 `--ott-accent`로 받는다. 고정 코드가 iframe 주소 인자(`#theme=`, `#accent=`)로 화면 스크립트보다 먼저 채운다([channel.md](channel.md)).
 - 값을 내보내는 것은 `share()`·`submit()`뿐이다. `ready`·`change`는 고정 코드가 알아서 보낸다.
 
+## `review`의 화면 검사
+
+`node core/ott.mjs review`가 위 약속을 본다(`core/screen-review.mjs`).
+
+- 정적 검사(늘): `screen/`의 JS·HTML·CSS에서 `ott` 밖의 것(`OTT_ENGINE`·`OTT_CONFIG`·`OTT_MODEL`·`THREE`·`OTT.start` 밖의 `OTT.*`), `three.overlay` 밖의 장면 변경(`three.scene`·`three.camera`, `scene.add` 등), 외부 통신(`fetch`·`XMLHttpRequest`·`postMessage` 등, 밖을 가리키는 주소)을 파일·줄과 함께 `[알림]`한다. 글자만 보므로 막지 않는다. `ott.three.THREE`는 알리지 않는다.
+- 브라우저 검사(헤드리스 Chrome/Edge가 있을 때, `OTT_BROWSER`로 경로 지정): `lib/`를 임시 폴더에 복사해 로컬 http로 열고 항목마다 `통과`·`실패`·`확인 못 함`을 `화면 <항목>: <결과>` 줄로 낸다. 실패는 `[오류]`(종료 상태 1)다.
+  - `값 표시`: 360×600과 1280×800에서 슬라이더마다 `data-ott-value`가 있고 보이는지.
+  - `값·통로`: 1280×800에서 슬라이더마다 최솟값·가운데·최댓값(Node 엔진이 원본 값에서 잰 한계)과 한계 너머 1mm를 `ott.set`·`commit`으로 넣고, 보이는 값(표시 글의 첫 숫자를 mm로 읽음, 0.5mm까지 반올림 허용)과 통로로 나간 값·`itemId`·`unit`(mm)이 기준과 같은지. 너머는 한계로 맞춰져야 하고, 값이 바뀌었는데 메시지가 나가지 않으면 실패다.
+  - `360×600`·`넓은 화면`: 스크립트 오류, 고정 코드가 멈춘 안내, 3D 캔버스 크기, 가로 넘침.
+  - 스크린샷: 모든 슬라이더를 최솟값·최댓값으로 둔 화면(`#values=`)을 두 크기로 찍어 임시 폴더 경로를 `스크린샷 …: <경로>`로 낸다. 깨졌는지는 AI가 보고 판정한다.
+- 브라우저나 `lib/`가 없거나 설정 검사 오류가 있으면 `확인 못 함`이고 실패가 아니다. `lib/`를 만든 뒤 화면 파일이 바뀌었으면 옛 화면으로 봤다고 알린다.
+
 ## 번호 규칙
 
 같은 번호 안에서는 추가만 한다. 이름을 지우거나 뜻을 바꾸면 번호를 올린다. `ott-` 클래스(`.ott-dim`, `.ott-dims`, `.ott-notice`)와 `data-ott-dim`·`data-ott-brief`·`data-ott-hint` 속성도 약속에 들어간다. `.ott-notice`는 멈출 때의 안내(view를 덮어도 된다), `.ott-notice[data-ott-brief]`는 잠깐 보이는 알림(덮지 않게 둔다), `.ott-notice[data-ott-hint]`는 계속 보이는 안내(덮지 않게 둔다, 예: iframe 주소에 `origin=`이 없어 값을 보내지 않음)다. 통로 `version`(`OTT.channel`)은 이 약속 번호와 따로 센다. `ott.three`는 보장하지 않는다.

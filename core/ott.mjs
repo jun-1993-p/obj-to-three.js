@@ -4,7 +4,9 @@
 //                     lib/를 만든 뒤 core/가 바뀌었으면 "다시 구현하세요" 알림을 낸다(review도 같다).
 //       spec          config.json에서 spec.md(구현 명세)의 표·작업 목록·설정 블록을 만든다. AI 문장은 남기고 체크는 비운다.
 //       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
-//       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교. 오류가 있으면 종료 상태 1.
+//       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교, 화면 검사
+//                     (screen-review.mjs: 정적 검사는 알림, 브라우저가 있으면 lib/를 열어 통과·실패·확인 못 함).
+//                     오류(화면 실패 포함)가 있으면 종료 상태 1.
 //       build         설정 검사를 통과하고 OBJ 해시가 config.json(model.hash)과 같으면 lib/를 만든다(lib.mjs).
 //                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 복사한다.
 import fs from 'node:fs';
@@ -15,6 +17,7 @@ import { loadExtensions } from './ext-load.mjs';
 import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } from './spec.mjs';
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
+import { screenBrowser, screenStatic } from './screen-review.mjs';
 import { assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems } from './lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -79,11 +82,12 @@ function build(dir) {
   return errors;
 }
 
-// 실행 비교: 설정 검사 → (오류가 없으면) 슬라이더 값·형상 점검 → 고정 코드 MANIFEST 비교.
-// 화면(브라우저) 확인은 여기서 하지 않는다.
-function reviewCmd(dir) {
+// 실행 비교: 설정 검사 → (오류가 없으면) 슬라이더 값·형상 점검 → 고정 코드 MANIFEST 비교 → 화면 검사
+// (정적 검사와, 브라우저가 있으면 lib/를 실제로 열어 보는 검사. screen-review.mjs).
+async function reviewCmd(dir) {
   const { findings, config, model, exts } = check(dir);
   const out = [...findings];
+  const configOk = !findings.some((f) => f.level === '오류') && !!model;
   if (findings.some((f) => f.level === '오류')) {
     console.log('설정 검사 오류가 있어 슬라이더 값·형상 점검을 하지 않았어요. ott-plan으로 설정을 고치세요.');
   } else if (model) {
@@ -91,7 +95,12 @@ function reviewCmd(dir) {
     for (const line of r.points) console.log(line);
     out.push(...r.findings);
   }
-  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir));
+  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir), ...screenStatic(dir));
+  const screen = await screenBrowser(dir, { config, model, exts: exts ?? {}, configOk });
+  for (const it of screen.items) console.log(`화면 ${it.name}: ${it.status}${it.why ? `(${it.why})` : ''}`);
+  for (const s of screen.shots) console.log(`스크린샷 ${s.label}: ${s.file}`);
+  if (screen.shots.length) console.log('스크린샷을 보고 화면이 깨졌는지(겹침·잘림·빈 3D) 판정하세요.');
+  out.push(...screen.findings);
   return report(out);
 }
 
@@ -170,7 +179,7 @@ if (unknown.length && command in KNOWN_FLAGS) {
   const dir = path.resolve(dirArg ?? '.');
   process.exitCode = report([...check(dir).findings, ...checkBuildRecord(dir)]) ? 1 : 0;
 } else if (command === 'review') {
-  process.exitCode = reviewCmd(path.resolve(dirArg ?? '.')) ? 1 : 0;
+  process.exitCode = (await reviewCmd(path.resolve(dirArg ?? '.'))) ? 1 : 0;
 } else if (command === 'build') {
   process.exitCode = build(path.resolve(dirArg ?? '.')) ? 1 : 0;
 } else {

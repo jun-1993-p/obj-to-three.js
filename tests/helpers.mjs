@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import { spawnSync, spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import * as core from '../core/browser.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const fixtures = path.join(root, 'tests', 'fixtures');
@@ -58,36 +58,13 @@ export function runScript(file) {
 
 // ---- 헤드리스 브라우저(있을 때만) ----
 
-// CI(GPU 없음)에서는 WebGL 2를 소프트웨어(SwiftShader)로 그린다. 최근 Chrome은 그러려면 --enable-unsafe-swiftshader가 필요하다.
-export function findBrowser() {
-  const env = process.env.OTT_BROWSER;
-  const candidates = env ? [env] : process.platform === 'win32'
-    ? [
-        'C:/Program Files/Google/Chrome/Application/chrome.exe',
-        'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-        'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-        'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-      ]
-    : process.platform === 'darwin'
-      ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
-      : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'];
-  return candidates.find((p) => fs.existsSync(p)) ?? null;
-}
-export const browser = findBrowser();
+// 브라우저 찾기는 review 화면 검사와 같은 것을 쓴다(OTT_BROWSER로 경로 지정, 없는 경로면 브라우저 없음)
+export const browser = core.findBrowser();
 
-export function screenshot(url, [w, h] = [800, 600]) {
+export async function screenshot(url, [w, h] = [800, 600]) {
   const out = path.join(tmp('ott-shot-'), 'shot.png');
-  return new Promise((resolve, reject) => {
-    const p = spawn(browser, [
-      '--headless=new', '--enable-unsafe-swiftshader', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', `--window-size=${w},${h}`,
-      '--virtual-time-budget=4000', `--screenshot=${out}`, url,
-    ], { stdio: 'ignore' });
-    const timer = setTimeout(() => p.kill(), 60000);
-    p.on('exit', () => {
-      clearTimeout(timer);
-      fs.existsSync(out) ? resolve(fs.readFileSync(out)) : reject(new Error('스크린샷을 못 찍었어요'));
-    });
-  });
+  if (!(await core.screenshot(browser, url, out, { size: [w, h] }))) throw new Error('스크린샷을 못 찍었어요');
+  return fs.readFileSync(out);
 }
 
 // 8비트 RGB/RGBA, 비인터레이스 PNG만 읽는다(Chrome 스크린샷). 결과 { width, height, px(x, y) → [r,g,b] }
@@ -143,35 +120,16 @@ export function drewSomething(png) {
 
 
 // 브라우저로 열어 스크립트가 끝난 뒤의 DOM을 돌려준다(--dump-dom). 창 크기는 [폭, 높이].
-export function dumpDom(url, [w, h] = [1280, 800], budget = 6000) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(browser, [
-      '--headless=new', '--enable-unsafe-swiftshader', `--user-data-dir=${tmp('ott-profile-')}`, '--no-first-run', `--window-size=${w},${h}`,
-      '--allow-file-access-from-files', `--virtual-time-budget=${budget}`, '--dump-dom', url,
-    ], { stdio: ['ignore', 'pipe', 'ignore'] });
-    let out = '';
-    p.stdout.on('data', (d) => { out += d; });
-    const timer = setTimeout(() => p.kill(), 60000);
-    p.on('exit', () => {
-      clearTimeout(timer);
-      out ? resolve(out) : reject(new Error('DOM을 못 읽었어요'));
-    });
-  });
+export async function dumpDom(url, [w, h] = [1280, 800], budget = 6000) {
+  const out = await core.dumpDom(browser, url, { size: [w, h], budget });
+  if (!out) throw new Error('DOM을 못 읽었어요');
+  return out;
 }
 
 export const fileUrl = (file) => `file:///${file.split(path.sep).join('/').replace(/^\//, '')}`;
 
 // 폴더 하나를 로컬 http로 낸다(실제로 올렸을 때처럼 origin이 생긴다). 돌려준 close()로 닫는다.
-export async function serve(dir) {
-  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
-  const server = http.createServer((req, res) => {
-    const file = path.join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }).end(fs.readFileSync(file));
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
-}
+export const serve = core.serve;
 
 // ---- 브라우저 프로브 ----
 // lib/를 만든 프로젝트에 시험용 스크립트를 넣고 연다. 프로브는 화면을 사람처럼 조작하고(입력·클릭) 결과 out을 돌려준다.

@@ -26,10 +26,15 @@ function project(fixture, edit) {
   const ctx = {
     cfg,
     obj: fs.readFileSync(objPath, 'utf8'),
+    files: {}, // 더 쓸 파일: 프로젝트 기준 경로 → 내용(ext/ 등)
   };
   edit?.(ctx);
   fs.writeFileSync(cfgPath, JSON.stringify(ctx.cfg, null, 2));
   fs.writeFileSync(objPath, ctx.obj);
+  for (const [rel, text] of Object.entries(ctx.files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
   return dir;
 }
 
@@ -422,4 +427,60 @@ test('사분면 아핀: 기준점 모양이 틀리거나 지원하지 않는 형
   // 기준점이 판 밖에 있어 사분면 영역에 판의 꼭짓점이 없음
   assert.ok(run((pts) => pts.forEach((q) => ['a', 'b', 'c'].forEach((k) => { q[k] = [q[k][0] * 100, q[k][1] * 100, q[k][2]]; })))
     .includes("[오류] /builtins/0/points/0: 이 사분면의 c 바깥에 '좌판'의 꼭짓점이 없어요. c를 판의 안쪽 모서리에 두세요."));
+});
+
+// ---- 확장 변형·확장 검사 ----
+const IDENTITY_JS = 'OTT.extension({ contract: 1, transform: (part, ctx) => ctx.base, overlap: () => false });';
+
+test('확장: 맞는 설정과 ext/ 파일이면 오류 0개', () => {
+  const r = check(project('table', ({ cfg, files }) => {
+    cfg.extensions = [{ file: 'ext/same.js', parts: ['상판'], pairs: [['다리 1', '다리 2']], params: { k: 1 } }];
+    files['ext/same.js'] = IDENTITY_JS;
+  }));
+  assert.deepEqual(findings(r), []);
+  assert.equal(r.status, 0);
+});
+
+test('확장: 설정 모양이 틀리면 고칠 곳을 알려 준다', () => {
+  const r = check(project('table', ({ cfg, files }) => {
+    cfg.extensions = [
+      { file: 'lib/same.js', parts: ['상판'] },
+      { file: 'ext/same.js', parts: ['없음', '다리 1'] },
+      { file: 'ext/same.js', parts: ['다리 1'], pairs: [['다리 2', '다리 2'], ['다리 3']] },
+      { file: 'ext/same.js', params: 3 },
+    ];
+    files['ext/same.js'] = IDENTITY_JS;
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  for (const want of [
+    "[오류] /extensions/0/file: 'lib/same.js'는 쓸 수 없어요. ext/<영문 이름>.js로 적으세요.",
+    "[오류] /extensions/1/parts/0: 파츠 '없음'이 없어요. /parts에 있는 원래 이름을 쓰세요.",
+    "[오류] /extensions/2/parts/0: 파츠 '다리 1'에 확장 변형이 이미 있어요(/extensions/1). 한 파츠에 하나만 적으세요.",
+    '[오류] /extensions/2/pairs/0: 서로 다른 두 파츠의 원래 이름 ["파츠", "파츠"]로 적으세요.',
+    '[오류] /extensions/2/pairs/1: 서로 다른 두 파츠의 원래 이름 ["파츠", "파츠"]로 적으세요.',
+    '[오류] /extensions/3: 확장 변형을 걸 parts나 확장 검사를 걸 pairs를 적으세요.',
+    '[오류] /extensions/3/params: 인자는 { } 객체로 적으세요.',
+  ]) assert.ok(f.includes(want), `${want}\n${r.out}`);
+  assert.equal(f.filter((l) => l.startsWith('[오류] /extensions/0/file')).length, 1, `같은 경로 오류는 한 번만\n${r.out}`);
+});
+
+test('확장: 파일을 못 읽거나, 약속 번호가 높거나, 필요한 함수가 없거나, 원본 값에서 오류를 내면 파일 이름과 함께 [오류]', () => {
+  const r = check(project('table', ({ cfg, files }) => {
+    cfg.extensions = [
+      { file: 'ext/missing.js', parts: ['상판'] },
+      { file: 'ext/future.js', parts: ['다리 1'] },
+      { file: 'ext/no-overlap.js', pairs: [['다리 2', '다리 3']] },
+      { file: 'ext/broken.js', parts: ['다리 4'] },
+    ];
+    files['ext/future.js'] = 'OTT.extension({ contract: 2, transform: (p, c) => c.base });';
+    files['ext/no-overlap.js'] = 'OTT.extension({ contract: 1, transform: (p, c) => c.base });';
+    files['ext/broken.js'] = 'OTT.extension({ contract: 1, transform: (p, c) => c.base.slice(1) });';
+  }));
+  assert.equal(r.status, 1);
+  const f = findings(r);
+  assert.ok(f.some((l) => l.startsWith('[오류] /extensions/0/file: ext/missing.js: 파일이 없어요.')), r.out);
+  assert.ok(f.some((l) => l.startsWith('[오류] /extensions/1/file: ext/future.js: 약속 번호 2이 필요한데 고정 코드는 1이에요.')), r.out);
+  assert.ok(f.includes("[오류] /extensions/2/pairs: 'ext/no-overlap.js'에 overlap 함수가 없어요. 확장 검사를 쓰려면 OTT.extension에 overlap(a, b, ctx)를 넣으세요."), r.out);
+  assert.ok(f.some((l) => l.startsWith("[오류] /extensions/3: ext/broken.js: (파츠 '다리 4') 좌표 수")), r.out);
 });

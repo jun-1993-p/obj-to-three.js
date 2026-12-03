@@ -1,7 +1,10 @@
 // 설정 JSON 검사기. 결과는 [{ level: '오류'|'알림', path, msg }].
 // path는 JSON 포인터(/parts/다리 1/box)이고 msg는 사람이 바로 고칠 수 있는 한 문장이다.
 import { boxOf } from './obj.mjs';
-import { AXES, BOX_TOLERANCE, BUILTINS, MOVES, RULE_KINDS, UNIT_MM, inBox, measure, planeAxes, quadrantRegions, solve } from './engine.mjs';
+import {
+  AXES, BOX_TOLERANCE, BUILTINS, MOVES, RULE_KINDS, UNIT_MM,
+  EXTENSION_FILE, extensionProblem, extensionTrial, inBox, measure, planeAxes, quadrantRegions, solve,
+} from './engine.mjs';
 import { curveFeatures } from './analyze.mjs';
 
 const UNITS = Object.keys(UNIT_MM);
@@ -20,7 +23,9 @@ function resolvePointer(root, ptr) {
   return cur;
 }
 
-export function checkConfig(config, model) {
+// exts는 ext-load.mjs가 읽은 확장 묶음 { [file]: def }. 주면 확장의 함수 유무와 원본 값에서의 실행(두 번)까지 본다.
+// 파일을 못 읽은 것은 로더가 알리므로 여기서는 건너뛴다.
+export function checkConfig(config, model, exts) {
   const out = [];
   const err = (path, msg) => out.push({ level: '오류', path, msg });
   const note = (path, msg) => out.push({ level: '알림', path, msg });
@@ -104,6 +109,7 @@ export function checkConfig(config, model) {
   checkBuiltins(config, model, err);
   checkCurves(config, model, note);
   checkRules(config, model, err);
+  checkExtensions(config, model, exts, err);
 
   // marks: 가리키는 경로가 있어야 한다
   if (config.marks !== undefined) {
@@ -264,6 +270,77 @@ function checkRules(config, model, err) {
       err(at, '원본에서부터 지켜지지 않아요. 파츠나 축을 고치세요.');
     }
   });
+}
+
+// 확장 변형·확장 검사: extensions: [{ file, parts?, pairs?, params? }] (계약은 engine.mjs의 확장 설명)
+const PAIR_SHAPE = '서로 다른 두 파츠의 원래 이름 ["파츠", "파츠"]로 적으세요.';
+
+function checkExtensions(config, model, exts, err) {
+  const list = config.extensions;
+  if (list === undefined) return;
+  if (!Array.isArray(list)) {
+    err('/extensions', '[{ "file": ..., "parts" 또는 "pairs": ..., "params": ... }] 목록으로 적으세요.');
+    return;
+  }
+  const known = isObj(config.parts) ? config.parts : {};
+  const geo = new Set((model?.parts ?? []).map((p) => p.name));
+  const isPart = (n) => typeof n === 'string' && Object.hasOwn(known, n) && (!model || geo.has(n));
+  const noPart = (n) => `파츠 '${n ?? ''}'이 없어요. /parts에 있는 원래 이름을 쓰세요.`;
+  const taken = new Map(); // 파츠 → 확장 변형을 처음 건 경로
+  const pairsTaken = new Map(); // 쌍 → 확장 검사를 처음 건 경로
+  const firstOf = new Map(); // file → 처음 쓴 항목 경로
+  let ok = true; // 모양이 모두 맞을 때만 돌려 본다
+  const bad = (at, msg) => { err(at, msg); ok = false; };
+  const lacking = new Set(); // 필요한 함수가 없는 항목: 돌려 볼 때 뺀다
+  list.forEach((e, i) => {
+    const at = `/extensions/${i}`;
+    if (!isObj(e)) { bad(at, '{ "file": ..., "parts" 또는 "pairs": ... } 모양으로 적으세요.'); return; }
+    if (typeof e.file !== 'string' || !EXTENSION_FILE.test(e.file)) bad(at + '/file', `'${e.file ?? ''}'는 쓸 수 없어요. ext/<영문 이름>.js로 적으세요.`);
+    else if (!firstOf.has(e.file)) firstOf.set(e.file, at);
+    if (e.params !== undefined && !isObj(e.params)) bad(at + '/params', '인자는 { } 객체로 적으세요.');
+    const parts = e.parts ?? [];
+    const pairs = e.pairs ?? [];
+    if (!Array.isArray(parts)) bad(at + '/parts', '파츠 원래 이름 목록 ["파츠", ...]으로 적으세요.');
+    if (!Array.isArray(pairs)) bad(at + '/pairs', '[["파츠", "파츠"], ...] 목록으로 적으세요.');
+    if (!Array.isArray(parts) || !Array.isArray(pairs)) return;
+    if (!parts.length && !pairs.length) bad(at, '확장 변형을 걸 parts나 확장 검사를 걸 pairs를 적으세요.');
+    parts.forEach((n, k) => {
+      const p = `${at}/parts/${k}`;
+      if (!isPart(n)) bad(p, noPart(n));
+      else if (taken.has(n)) bad(p, `파츠 '${n}'에 확장 변형이 이미 있어요(${taken.get(n)}). 한 파츠에 하나만 적으세요.`);
+      else taken.set(n, at);
+    });
+    pairs.forEach((pr, k) => {
+      const p = `${at}/pairs/${k}`;
+      if (!Array.isArray(pr) || pr.length !== 2 || pr.some((n) => typeof n !== 'string') || pr[0] === pr[1]) { bad(p, PAIR_SHAPE); return; }
+      const missing = pr.find((n) => !isPart(n));
+      if (missing !== undefined) { bad(p, noPart(missing)); return; }
+      const key = JSON.stringify([...pr].sort());
+      if (pairsTaken.has(key)) bad(p, `두 파츠 '${pr[0]}' ↔ '${pr[1]}'에 확장 검사가 이미 있어요(${pairsTaken.get(key)}). 한 쌍에 하나만 적으세요.`);
+      else pairsTaken.set(key, at);
+    });
+    // 읽은 확장에 필요한 함수가 있는지(못 읽었거나 약속 번호가 틀린 것은 로더가 알린다)
+    const def = exts && typeof e.file === 'string' && Object.hasOwn(exts, e.file) ? exts[e.file] : null;
+    if (!def || extensionProblem(def)) return;
+    if (parts.length && typeof def.transform !== 'function') {
+      lacking.add(e);
+      err(at + '/parts', `'${e.file}'에 transform 함수가 없어요. 확장 변형을 쓰려면 OTT.extension에 transform(part, ctx)를 넣으세요.`);
+    }
+    if (pairs.length && typeof def.overlap !== 'function') {
+      lacking.add(e);
+      err(at + '/pairs', `'${e.file}'에 overlap 함수가 없어요. 확장 검사를 쓰려면 OTT.extension에 overlap(a, b, ctx)를 넣으세요.`);
+    }
+  });
+  if (!ok || !exts || !model) return;
+  // 원본 값에서 두 번 실행해 본다. 못 쓰는 확장(로더가 알린 것, 함수가 없는 것)의 항목은 빼고 본다.
+  const usable = list.filter((e) => !lacking.has(e) && Object.hasOwn(exts, e.file) && !extensionProblem(exts[e.file]));
+  let found = [];
+  try {
+    found = extensionTrial({ ...config, extensions: usable }, model, {}, exts);
+  } catch {
+    return; // 확장 밖의 설정 오류(다른 검사가 알린다)
+  }
+  for (const f of found) err(firstOf.get(f.file) ?? '/extensions', f.msg);
 }
 
 // 간섭용 상자: 속 빈 파츠를 벽마다 상자로 나눠 적는다. 상자마다 그 파츠의 꼭짓점이 있어야 한다.

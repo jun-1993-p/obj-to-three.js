@@ -182,7 +182,7 @@ Status: ready-for-agent
 - 부착 관계(`rules`)의 종류는 정하지 않는다(범위 밖).
 
 ### 확장 변형·사례
-- 계약: 연결 약속과 같은 번호 규칙(같은 번호 안에서는 추가만, 번호는 따로 셈). `OTT.extension({contract, transform(part, ctx)})` 형태, `part`는 이름·원본 좌표·상자·면, `ctx`는 값·기본값·인자·기본 결과와 모든 파츠. 반환은 새 좌표 또는 새 좌표와 새 면. 확장 검사는 같은 형식의 `overlap(a, b, ctx)`. 한 파츠에 확장 변형은 하나. 근거: ADR-0001. 인자·반환 이름은 구현에서 확정한다.
+- 계약: 연결 약속과 같은 번호 규칙(같은 번호 안에서는 추가만, 번호는 따로 셈). `OTT.extension({contract, transform(part, ctx)})` 형태, `part`는 이름·원본 좌표·상자·면, `ctx`는 값·기본값·인자·기본 결과와 모든 파츠. 반환은 새 좌표 또는 새 좌표와 새 면. 확장 검사는 같은 형식의 `overlap(a, b, ctx)`. 한 파츠에 확장 변형은 하나. 근거: ADR-0001. 인자·반환 이름은 확정했다(아래 열린 결정).
 - 사례 형식: 폴더 하나(`case.md` + `transform.js`), 색인 한 줄. `case.md` 앞머리 다섯 항목(증상, 형상 특징 태그, 해결 방법 한 줄, 한계와 주의, 쓴 약속 번호). RAG는 쓰지 않는다. 사례가 약 50개를 넘거나 색인으로 고르다 틀리거나 여럿이 쌓게 되면 다시 검토한다. 가이드에 "전역 `cases/`를 저장소에 복사하지 말 것"을 적는다.
 
 ### 화면 파일과 연결 약속
@@ -245,7 +245,8 @@ Status: ready-for-agent
 
 **열린 결정(구현 중 확정)** — `to-tickets`에서 해당 티켓이 정해야 한다.
 - `build`(`model.js` 쓰기·`lib/` 복사), `manifest`(`MANIFEST` 해시), `attr-edit` 굽기를 진입점 하위 명령으로 둘지는 이번에 "하위 명령은 최소로"로 정했다. 위 일들은 `check`·`spec`·`review`·`embed` 안이나 AI 스킬 본문이 맡을지 구현 티켓이 정한다.
-- `config.json` 항목의 정확한 이름·필수 여부, `done`의 값, `ott.share`·`ott.submit` 등 연결 약속 함수 이름·값 형태, 확장 계약의 인자·반환 이름, `attr-edit` 결과의 `op` 이름.
+- `config.json` 항목의 정확한 이름·필수 여부, `done`의 값, `ott.share`·`ott.submit` 등 연결 약속 함수 이름·값 형태, `attr-edit` 결과의 `op` 이름.
+- (확정, skill-build 06) 확장 계약 약속 1: 설정 `extensions: [{ file, parts?, pairs?, params? }]`. `transform(part, ctx)`의 `part = { name, positions, box }`(면은 `positions`에 삼각형 순서로), `ctx = { values, defaults, params, base, parts }`(`parts`: 이름 → `{ name, positions, box, base }`). 반환은 같은 길이의 새 좌표 배열 또는 `{ vertices, faces: [[i,j,k], …] }`. `overlap(a, b, ctx)`의 `a, b = { name, positions, box }`, `ctx = { values, defaults, params }`, 답은 참/거짓.
 - `config.json`에 형식 번호는 없다(25번)는 결정과 `attr-edit` 결과의 `format` 필드(18번)가 충돌한다. 결과 복사 JSON은 `base` 해시로 충분하므로 `format`을 쓰지 않는 쪽을 권한다.
 - `ott-setup`이 만들 프로젝트 `.gitignore`의 범위. 권장: `core.bak/`만 제외하고 `lib/`를 포함한 나머지는 커밋한다.
 - 기본 레이아웃을 `screen/`으로 복사하는 일을 어느 스킬이 하는지(`ott-setup` 또는 `ott-build`).

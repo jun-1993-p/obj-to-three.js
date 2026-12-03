@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
 import { checkConfig, formatFinding } from './config-check.mjs';
+import { loadExtensions } from './ext-load.mjs';
 
 const [command, dirArg] = process.argv.slice(2);
 
@@ -33,7 +34,14 @@ function check(dir) {
       }
     }
   }
-  return [...checkConfig(config, model), ...extra];
+  // 확장 파일(ext/)을 읽는다. 못 읽은 것은 파일 이름과 함께 알리고, 읽은 것은 검사기가 원본 값에서 돌려 본다.
+  let exts;
+  if (Array.isArray(config?.extensions)) {
+    const loaded = loadExtensions(dir, config);
+    exts = loaded.exts;
+    for (const e of loaded.errors) extra.push({ level: '오류', path: e.path, msg: e.msg });
+  }
+  return [...checkConfig(config, model, exts), ...extra];
 }
 
 if (command === 'check') {

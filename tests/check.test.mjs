@@ -484,3 +484,13 @@ test('확장: 파일을 못 읽거나, 약속 번호가 높거나, 필요한 함
   assert.ok(f.includes("[오류] /extensions/2/pairs: 'ext/no-overlap.js'에 overlap 함수가 없어요. 확장 검사를 쓰려면 OTT.extension에 overlap(a, b, ctx)를 넣으세요."), r.out);
   assert.ok(f.some((l) => l.startsWith("[오류] /extensions/3: ext/broken.js: (파츠 '다리 4') 좌표 수")), r.out);
 });
+
+test('확인할 동작(behaviors)은 문장 목록이어야 하고, 아니면 경로가 적힌 [오류]', () => {
+  let r = check(project('table', ({ cfg }) => { cfg.behaviors = ['폭을 바꿔도 다리 굵기는 그대로다.']; }));
+  assert.equal(r.status, 0, r.out);
+  r = check(project('table', ({ cfg }) => { cfg.behaviors = '한 문장'; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /behaviors: ')), r.out);
+  r = check(project('table', ({ cfg }) => { cfg.behaviors = ['좋아요.', '', 3]; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /behaviors/1: ')), r.out);
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /behaviors/2: ')), r.out);
+});

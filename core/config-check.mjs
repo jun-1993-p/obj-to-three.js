@@ -111,6 +111,16 @@ export function checkConfig(config, model, exts) {
   checkRules(config, model, err);
   checkExtensions(config, model, exts, err);
 
+  // 확인할 동작: 조절기에서 확인할 수 있는 문장 하나가 한 항목이다
+  if (config.behaviors !== undefined) {
+    if (!Array.isArray(config.behaviors)) err('/behaviors', '["문장", ...] 목록으로 적으세요.');
+    else {
+      config.behaviors.forEach((b, i) => {
+        if (typeof b !== 'string' || !b.trim()) err(`/behaviors/${i}`, '확인할 동작을 빈 칸이 아닌 문장 하나로 적으세요.');
+      });
+    }
+  }
+
   // marks: 가리키는 경로가 있어야 한다
   if (config.marks !== undefined) {
     if (!isObj(config.marks)) err('/marks', '경로를 키로 하는 { } 객체여야 해요.');

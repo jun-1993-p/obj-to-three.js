@@ -1,21 +1,28 @@
 #!/usr/bin/env node
 // 고정 코드 진입점. 사용법: node core/ott.mjs <명령> [프로젝트 폴더]
-// 명령: check  설정 JSON(config.json)을 OBJ와 맞춰 검사한다. 오류가 있으면 종료 상태 1.
+// 명령: check         설정 JSON(config.json)을 OBJ와 맞춰 검사한다. 오류가 있으면 종료 상태 1.
+//       spec          config.json에서 spec.md(구현 명세)의 표·작업 목록·설정 블록을 만든다. AI 문장은 남기고 체크는 비운다.
+//       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
 import { checkConfig, formatFinding } from './config-check.mjs';
 import { loadExtensions } from './ext-load.mjs';
+import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } from './spec.mjs';
 
-const [command, dirArg] = process.argv.slice(2);
+const [command, ...rest] = process.argv.slice(2);
+const flags = new Set(rest.filter((a) => a.startsWith('--')));
+const dirArg = rest.find((a) => !a.startsWith('--'));
 
-function check(dir) {
+// 결과: { findings, config, model }. withExtensions가 false면 ext/ 파일은 읽지 않는다
+// (spec은 ott-build가 ext/를 쓰기 전에도 돌기 때문이다).
+function check(dir, { withExtensions = true } = {}) {
   let config;
   try {
     config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
   } catch (e) {
     const why = e.code === 'ENOENT' ? '파일이 없어요.' : `JSON으로 읽을 수 없어요: ${e.message}`;
-    return [{ level: '오류', path: '/', msg: `config.json: ${why}` }];
+    return { findings: [{ level: '오류', path: '/', msg: `config.json: ${why}` }], config: null, model: null };
   }
 
   let model = null;
@@ -36,21 +43,89 @@ function check(dir) {
   }
   // 확장 파일(ext/)을 읽는다. 못 읽은 것은 파일 이름과 함께 알리고, 읽은 것은 검사기가 원본 값에서 돌려 본다.
   let exts;
-  if (Array.isArray(config?.extensions)) {
+  if (withExtensions && Array.isArray(config?.extensions)) {
     const loaded = loadExtensions(dir, config);
     exts = loaded.exts;
     for (const e of loaded.errors) extra.push({ level: '오류', path: e.path, msg: e.msg });
   }
-  return [...checkConfig(config, model, exts), ...extra];
+  return { findings: [...checkConfig(config, model, exts), ...extra], config, model };
 }
 
-if (command === 'check') {
-  const findings = check(path.resolve(dirArg ?? '.'));
+function report(findings) {
   for (const f of findings) console.log(formatFinding(f));
   const errors = findings.filter((f) => f.level === '오류').length;
   console.log(`오류 ${errors}개, 알림 ${findings.length - errors}개`);
-  process.exitCode = errors ? 1 : 0;
+  return errors;
+}
+
+// config.json에서 spec.md를 쓴다. 설정 검사에 오류가 있으면 쓰지 않는다.
+function spec(dir) {
+  const { findings, config, model } = check(dir, { withExtensions: false });
+  if (report(findings)) {
+    console.log('설정 검사 오류 때문에 spec.md를 쓰지 않았어요. ott-plan으로 설정을 고치세요.');
+    return 1;
+  }
+  const specPath = path.join(dir, 'spec.md');
+  const prose = fs.existsSync(specPath) ? readProse(fs.readFileSync(specPath, 'utf8')) : {};
+  fs.writeFileSync(specPath, renderSpec(config, model, prose));
+  console.log('spec.md를 썼어요.');
+  return 0;
+}
+
+// spec.md를 읽기만 한다: 설정 블록과 config.json이 다른 곳을 알린다(덮어쓰기는 ott-build가 한다).
+function specCheck(dir) {
+  const out = [];
+  const err = (p, msg) => out.push({ level: '오류', path: p, msg });
+  let md = null;
+  try {
+    md = fs.readFileSync(path.join(dir, 'spec.md'), 'utf8');
+  } catch {
+    err('spec.md', '파일이 없어요. ott-spec으로 만드세요.');
+  }
+  const block = md === null ? null : readBlock(md);
+  if (block?.error) err('spec.md', `${block.error} ott-spec으로 다시 쓰세요.`);
+  let config = null;
+  try {
+    config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+  } catch (e) {
+    err('/', `config.json: ${e.code === 'ENOENT' ? '파일이 없어요.' : `JSON으로 읽을 수 없어요: ${e.message}`} ott-build가 설정 블록으로 다시 써요.`);
+  }
+  if (block?.config && config) {
+    const show = (v) => (v === undefined ? '없음' : JSON.stringify(v).slice(0, 80));
+    for (const d of jsonDiff(block.config, config)) {
+      err(d.path, `설정 블록(${show(d.a)})과 config.json(${show(d.b)})이 달라요. ott-build가 블록으로 덮어써요. 블록이 틀렸으면 ott-plan을 다시 부르세요.`);
+    }
+  }
+  // 작업 목록: 상태 표시를 알리고, 체크 안 된 첫 항목을 다음 할 일로 알린다
+  const list = md === null ? [] : readWorkList(md);
+  for (const it of list) {
+    if (!it.status) continue;
+    const at = `spec.md 작업 ${it.n}`;
+    if (STATUSES.includes(it.status.kind)) out.push({ level: '알림', path: at, msg: `${it.status.kind} — ${it.status.reason}` });
+    else err(at, `모르는 상태 '${it.status.kind}'예요. ${STATUSES.join(', ')} 중 하나로 (상태: 이유 한 줄)을 적으세요.`);
+  }
+  const errors = report(out);
+  if (list.length) {
+    const next = list.find((it) => !it.done);
+    const done = list.filter((it) => it.done).length;
+    console.log(next ? `작업 ${list.length}개 중 ${done}개 끝남. 다음: ${next.n}. ${next.text}` : `작업 ${list.length}개 모두 끝남.`);
+  }
+  return errors;
+}
+
+const KNOWN_FLAGS = { spec: ['--check'], check: [] };
+const unknown = [...flags].filter((f) => !(KNOWN_FLAGS[command] ?? []).includes(f));
+
+if (unknown.length && command in KNOWN_FLAGS) {
+  console.error(`모르는 옵션이에요: ${unknown.join(', ')}. 아무것도 하지 않았어요.`);
+  process.exitCode = 2;
+} else if (command === 'spec') {
+  const dir = path.resolve(dirArg ?? '.');
+  process.exitCode = flags.has('--check') ? (specCheck(dir) ? 1 : 0) : spec(dir);
+} else if (command === 'check') {
+  process.exitCode = report(check(path.resolve(dirArg ?? '.')).findings) ? 1 : 0;
 } else {
   console.error('사용법: node core/ott.mjs check [프로젝트 폴더]');
+  console.error('       node core/ott.mjs spec [--check] [프로젝트 폴더]');
   process.exitCode = 2;
 }

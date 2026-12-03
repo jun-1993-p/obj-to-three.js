@@ -34,7 +34,7 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 | | `resetView()` | 시점을 처음으로. |
 | | `setExploded(on)` | 분해(`true`)·조립(`false`). 바뀌었으면 `true`. 아래 '분해'. |
 | | `fullscreen()` | 전체 화면 켜기·끄기(문서 전체). |
-| | `share()`, `submit()` | 지금 값의 payload `{ itemId, unit, values, finish, size }`를 돌려준다. 통로로 보내는 것은 skill-build 12. `submit()`은 설정에서 끈 경우 `null`. |
+| | `share()`, `submit()` | 지금 값의 payload `{ itemId, unit, values, finish, size }`를 통로로 보내고(`share`·`submit` 메시지) 돌려준다. `submit()`은 설정에서 끈 경우 보내지 않고 `null`. 통로 형식은 [channel.md](channel.md). |
 | 3D | `setInsets({ top, right, bottom, left })` | 화면이 3D를 덮는 폭(px). 물체가 덮이지 않은 곳 가운데에 오게 시야를 민다. 사용자가 시점을 움직인 뒤에는 거리를 다시 잡지 않는다(`resetView`까지). |
 | | `dimensions({ show, text, onClick })` | 치수 이름표(아래). |
 | | `three` | `{ THREE, scene, camera, overlay, render() }`. `overlay`(월드 좌표 그룹)에만 덧그린다. 보장 밖. |
@@ -86,8 +86,9 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 
 - 값을 보여 주는 곳에 `data-ott-value="<슬라이더 id>"`를 붙인다(`ott-review`가 비교한다).
 - `ott` 밖의 것(`OTT_ENGINE`, `OTT_CONFIG`, `OTT_MODEL`, `THREE`)과 외부 통신을 쓰지 않는다. 장면은 `ott.three.overlay`에만 더한다.
-- 테마는 `:root[data-ott-theme="dark"]`, 강조색은 CSS 변수 `--ott-accent`로 받는다(주소 인자로 채우는 것은 skill-build 12).
+- 테마는 `:root[data-ott-theme="dark"]`, 강조색은 CSS 변수 `--ott-accent`로 받는다. 고정 코드가 iframe 주소 인자(`#theme=`, `#accent=`)로 화면 스크립트보다 먼저 채운다([channel.md](channel.md)).
+- 값을 내보내는 것은 `share()`·`submit()`뿐이다. `ready`·`change`는 고정 코드가 알아서 보낸다.
 
 ## 번호 규칙
 
-같은 번호 안에서는 추가만 한다. 이름을 지우거나 뜻을 바꾸면 번호를 올린다. `ott-` 클래스(`.ott-dim`, `.ott-dims`, `.ott-notice`)와 `data-ott-dim`·`data-ott-brief` 속성도 약속에 들어간다. `.ott-notice`는 멈출 때의 안내(view를 덮어도 된다), `.ott-notice[data-ott-brief]`는 잠깐 보이는 알림(덮지 않게 둔다)이다. `ott.three`는 보장하지 않는다.
+같은 번호 안에서는 추가만 한다. 이름을 지우거나 뜻을 바꾸면 번호를 올린다. `ott-` 클래스(`.ott-dim`, `.ott-dims`, `.ott-notice`)와 `data-ott-dim`·`data-ott-brief`·`data-ott-hint` 속성도 약속에 들어간다. `.ott-notice`는 멈출 때의 안내(view를 덮어도 된다), `.ott-notice[data-ott-brief]`는 잠깐 보이는 알림(덮지 않게 둔다), `.ott-notice[data-ott-hint]`는 계속 보이는 안내(덮지 않게 둔다, 예: iframe 주소에 `origin=`이 없어 값을 보내지 않음)다. 통로 `version`(`OTT.channel`)은 이 약속 번호와 따로 센다. `ott.three`는 보장하지 않는다.

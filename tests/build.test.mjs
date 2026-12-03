@@ -4,10 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import vm from 'node:vm';
-import { root, sha, tmp, project, ott, filesUnder, runScript, browser, screenshot, drewSomething } from './helpers.mjs';
+import { root, sha, tmp, project, ott, filesUnder, runScript, browser, screenshot, drewSomething, serve } from './helpers.mjs';
 
 const NOOP_EXT = 'OTT.extension({ contract: 1, transform(part, ctx) { return ctx.base; } });\n';
 
@@ -214,18 +213,12 @@ test('브라우저: allow-same-origin 없는 sandbox iframe 안에서도 첫 화
   const site = path.dirname(lib);
   fs.writeFileSync(path.join(site, 'host.html'),
     '<!DOCTYPE html><html><body style="margin:0"><iframe sandbox="allow-scripts" src="lib/index.html" style="border:0;width:800px;height:600px"></iframe></body></html>');
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };
-  const server = http.createServer((req, res) => {
-    const file = path.join(site, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }).end(fs.readFileSync(file));
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const served = await serve(site);
   try {
-    const png = await screenshot(`http://127.0.0.1:${server.address().port}/host.html`);
+    const png = await screenshot(`${served.origin}/host.html`);
     const share = drewSomething(png);
     assert.ok(share > 0.02, `3D 영역에서 배경과 다른 화소 ${(share * 100).toFixed(1)}%`);
   } finally {
-    server.close();
+    served.close();
   }
 });

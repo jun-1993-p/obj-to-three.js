@@ -4,7 +4,7 @@
 // fetch·모듈·외부 통신을 쓰지 않아 file://과 allow-same-origin 없는 sandbox iframe에서도 열린다.
 // WebGL 2가 없으면 그리지 않고 안내만 보인다(지원하지 않는다).
 // 3D 그리기·시점 조작·변형·한계·되돌리기·치수 이름표 위치는 여기서 하고, 화면은 ott 객체만 쓴다.
-// 아직 없는 것: 통로 보내기·시작값·테마 주소 인자(skill-build 12).
+// 통로(postMessage)·시작값·테마 주소 인자도 여기서 한다. 형식 문서: docs/channel.md.
 (function () {
   'use strict';
   var CONTRACT = 1; // 연결 약속 번호. 같은 번호 안에서는 추가만 하고, 이름을 지우거나 뜻을 바꾸면 올린다.
@@ -57,6 +57,67 @@
 
   var r4 = function (v) { return Math.round(v * 1e4) / 1e4; };
   var started = false;
+  var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+
+  // ---- 주소 인자(# 뒤, k=v&k=v, 값은 encodeURIComponent) ----
+  // origin(받는 쪽), values(시작값, 출력 values와 같은 JSON), finish(시작 마감 id), theme(light|dark), accent(#rgb|#rrggbb, # 생략 가능).
+  // 부모가 조절기에 주는 것은 이것뿐이다. 열린 뒤 부모가 보내는 메시지는 받지 않는다(message 수신기를 두지 않는다).
+  var params = (function () {
+    var out = {};
+    location.hash.replace(/^#/, '').split('&').forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf('=');
+      try {
+        out[decodeURIComponent(i < 0 ? kv : kv.slice(0, i))] = i < 0 ? '' : decodeURIComponent(kv.slice(i + 1));
+      } catch (e) { /* 잘못 인코딩된 인자는 무시한다 */ }
+    });
+    return out;
+  })();
+
+  // 테마와 강조색은 화면 스크립트가 돌기 전에 바로 건다(:root[data-ott-theme], --ott-accent).
+  (function () {
+    var root = document.documentElement;
+    if (params.theme === 'dark' || params.theme === 'light') root.setAttribute('data-ott-theme', params.theme);
+    var a = params.accent;
+    if (a && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(a)) root.style.setProperty('--ott-accent', a.charAt(0) === '#' ? a : '#' + a);
+  })();
+
+  // ---- 통로 ----
+  // 메시지 { type, version, payload }. type: ready | change | share | submit. 형식 문서: docs/channel.md.
+  var CHANNEL = 1; // 통로 version. 연결 약속 번호와 따로 센다. 같은 번호 안에서는 payload에 필드만 더한다.
+  OTT.channel = CHANNEL;
+
+  // 받는 쪽 origin 하나(https://host[:port])만 받아 정규화한다(대소문자·기본 포트). 경로·질의·#·계정이 붙었거나 '*'·'null'이면 null.
+  function originOf(v) {
+    if (!v) return null;
+    var u;
+    try { u = new URL(v); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol) || u.pathname !== '/' || u.search || u.hash || u.username || u.password) return null;
+    return u.origin;
+  }
+
+  // 보낼 함수를 정한다. 단독으로 열면(parent === window) 자기 창에 보낸다. iframe 안인데 origin이 없거나 잘못되면
+  // 아무 데도 보내지 않고('*'로 보내지 않는다) view 안에 안내를 두고 콘솔에 경고한다.
+  function openChannel(view) {
+    if (window.parent === window) {
+      // '/'는 자기 origin에만 보낸다(file://에서도 자기 창에 닿는다). 단독으로 열면 origin=이 없어도 경고하지 않는다.
+      return function (msg) { window.postMessage(msg, '/'); };
+    }
+    var target = originOf(params.origin);
+    if (target) return function (msg) { window.parent.postMessage(msg, target); };
+    var text = params.origin
+      ? '받는 쪽 주소 origin=' + params.origin + '이 올바른 origin(예: https://example.com)이 아니라서 값을 보내지 않아요.'
+      : '받는 쪽 주소(origin=)가 없어 값을 보내지 않아요. iframe 주소 끝에 #origin=https://받는-사이트 를 붙이세요.';
+    var d = document.createElement('div');
+    d.className = 'ott-notice';
+    d.setAttribute('data-ott-hint', '');
+    d.setAttribute('role', 'status');
+    d.style.pointerEvents = 'none';
+    d.textContent = text;
+    view.appendChild(d);
+    console.warn('[ott] ' + text);
+    return function () {};
+  }
 
   OTT.start = function (opt) {
     opt = opt || {};
@@ -219,6 +280,7 @@
 
     var values = copy(original);
     var finish = finishes.length ? finishes[0].id : null;
+    seed();
     var active = null, exploded = false, highlighted = null;
     var canExplode = meshes.length > 1; // 합쳐진 바디(파츠 하나)는 분해하지 않는다
     var past = [snap()], at = 0;
@@ -228,6 +290,22 @@
     var size = { w: 0, d: 0, h: 0 };
 
     function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
+
+    // 시작값(주소 #values, #finish). 슬라이더 순서대로 그때의 한계 안으로 맞추고, 끝으로 한 번 더 모두 맞춘다
+    // (뒤 슬라이더가 앞 슬라이더의 한계를 바꿀 수 있다). 모르는 id, 수가 아닌 값, 모르는 마감은 무시한다.
+    function seed() {
+      var given = null;
+      if (params.values) {
+        try { given = JSON.parse(params.values); } catch (e) { console.warn('[ott] 주소의 values가 JSON이 아니라 무시했어요: ' + params.values); }
+      }
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        var clamp = function (id, v) { var L = limitsNow()[id]; values[id] = Math.min(Math.max(v, L.min), L.max); };
+        var ok = ids.filter(function (id) { return has(given, id) && typeof given[id] === 'number' && Number.isFinite(given[id]); });
+        ok.forEach(function (id) { clamp(id, given[id]); });
+        if (ok.length > 1) ok.forEach(function (id) { clamp(id, values[id]); });
+      }
+      if (finishes.some(function (f) { return f.id === params.finish; })) finish = params.finish;
+    }
     function snap() { return { values: copy(values), finish: finish }; }
     function same(a, b) {
       if (a.finish !== b.finish) return false;
@@ -432,16 +510,17 @@
     }
 
     function state() {
+      var p = payload();
       return {
         contract: CONTRACT,
-        item: { id: (config.item && config.item.id) || '', name: (config.item && config.item.name) || '' },
-        unit: scale ? 'mm' : null,
+        item: { id: p.itemId, name: (config.item && config.item.name) || '' },
+        unit: p.unit,
         sliders: ids.map(function (id) {
           var s = sliderCfg[id], L = lim[id];
           return {
             id: id,
             label: String(s.label || id),
-            value: r4(values[id]),
+            value: p.values[id],
             step: s.step > 0 ? s.step : 1,
             outer: { min: r4(Number.isFinite(s.min) ? s.min : original[id]), max: r4(Number.isFinite(s.max) ? s.max : original[id]) },
             min: r4(L.min),
@@ -450,9 +529,9 @@
             maxWhy: L.maxWhy ? { kind: L.maxWhy.kind, label: L.maxWhy.label } : null,
           };
         }),
-        size: { w: size.w, d: size.d, h: size.h },
+        size: p.size,
         finishes: finishes.map(function (f) { return { id: f.id, label: f.label, color: f.color }; }),
-        finish: finish,
+        finish: p.finish,
         parts: model.parts.map(function (p) {
           var info = partInfo[p.name];
           return { name: p.name, role: String((info && info.role) || p.name) };
@@ -496,6 +575,7 @@
       at += k;
       restore(past[at]);
       emit();
+      post('change');
       return true;
     }
 
@@ -508,10 +588,18 @@
       return true;
     }
 
+    // 통로와 state()가 함께 쓰는 값(물체ID, 단위, 전체 치수)은 여기서만 만든다.
     function payload() {
       var v = {};
       ids.forEach(function (id) { v[id] = r4(values[id]); });
       return { itemId: (config.item && config.item.id) || '', unit: scale ? 'mm' : null, values: v, finish: finish, size: { w: size.w, d: size.d, h: size.h } };
+    }
+
+    var send = openChannel(view);
+    // 보내고, 같은 값의 새 payload를 돌려준다(화면이 고쳐도 보낸 메시지에 닿지 않게).
+    function post(type) {
+      send({ type: type, version: CHANNEL, payload: payload() });
+      return payload();
     }
 
     // ---- 치수선과 치수 이름표 ----
@@ -663,6 +751,7 @@
         flushLimits();
         var changed = record();
         emit();
+        if (changed) post('change'); // 드래그 중(set)에는 보내지 않고 조작이 끝날 때만
         return changed;
       },
       setActive: function (id) {
@@ -674,6 +763,7 @@
         finish = id;
         record();
         emit();
+        post('change');
         return true;
       },
       highlight: function (name) {
@@ -694,8 +784,8 @@
         var p = d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen();
         if (p && p.catch) p.catch(function () {});
       },
-      share: function () { return payload(); },
-      submit: function () { return options.submit ? payload() : null; },
+      share: function () { return post('share'); },
+      submit: function () { return options.submit ? post('submit') : null; },
       // 3D
       setInsets: function (i) {
         i = i || {};
@@ -731,11 +821,19 @@
       if (controls.update() || moved) render();
       requestAnimationFrame(loop);
     })();
-    apply();
+    // 시작값으로 그리지 못하면(확장 오류) 원본 치수로 연다. ready는 실제로 그린 값을 싣는다.
+    if (!apply() && !same(snap(), { values: original, finish: finish })) {
+      console.warn('[ott] 주소의 시작값으로 모양을 만들지 못해 원래 치수로 열었어요.');
+      values = copy(original);
+      past = [snap()];
+      lim = limitsNow();
+      apply();
+    }
     paint();
     frame(HOME);
     updateDims();
     render();
+    post('ready');
     return api;
   }
 })();

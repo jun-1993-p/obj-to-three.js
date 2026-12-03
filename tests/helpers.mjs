@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -159,3 +160,113 @@ export function dumpDom(url, [w, h] = [1280, 800], budget = 6000) {
 }
 
 export const fileUrl = (file) => `file:///${file.split(path.sep).join('/').replace(/^\//, '')}`;
+
+// 폴더 하나를 로컬 http로 낸다(실제로 올렸을 때처럼 origin이 생긴다). 돌려준 close()로 닫는다.
+export async function serve(dir) {
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+  const server = http.createServer((req, res) => {
+    const file = path.join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }).end(fs.readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
+
+// ---- 브라우저 프로브 ----
+// lib/를 만든 프로젝트에 시험용 스크립트를 넣고 연다. 프로브는 화면을 사람처럼 조작하고(입력·클릭) 결과 out을 돌려준다.
+// - probe-early.js(고정 코드보다 먼저): 자기 창이 자기에게 보낸 통로 메시지를 out.self에, console.warn을 out.warn에 모은다.
+// - probe.js(</body> 앞): 본문(body)을 돌린다.
+// mode 'iframe'(기본): 부모 페이지 host.html이 정해진 크기의 iframe으로 열고, 부모가 받은 통로 메시지를 out.host에 담는다.
+//   부모는 ready를 받으면 iframe에 값을 바꾸라는 메시지를 한 번 보낸다(조절기는 받지 않아야 한다).
+// mode 'self': lib/index.html을 바로 연다(parent === window). 결과는 그 문서에 적는다.
+// hash는 lib/index.html 주소 뒤에 붙는다. serve: true면 file:// 대신 로컬 http로 열고, hash의 {ORIGIN}을 그 origin으로 바꾼다.
+// 헤드리스 창은 폭이 500보다 좁아지지 않으므로 360×600은 iframe 크기로 맞춘다.
+const PROBE_EARLY = `(function () {
+  window.__ottSelf = []; window.__ottWarn = [];
+  addEventListener('message', function (e) { if (e.source === window && e.data && e.data.type) window.__ottSelf.push(e.data); });
+  var w = console.warn;
+  console.warn = function () { window.__ottWarn.push([].slice.call(arguments).join(' ')); return w.apply(console, arguments); };
+})();
+`;
+const PROBE_HEAD = `(async function () {
+  var out = { errors: [] };
+  window.addEventListener('error', function (e) { out.errors.push(String(e.message)); });
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var q = function (s) { return document.querySelector(s); };
+  var rect = function (el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  var val = function (id) { var e = q('[data-ott-value="' + id + '"]'); return e ? e.textContent : null; };
+  var why = function (id) { return q('#ott-slider-' + id).closest('.slider').querySelector('.why').textContent; };
+  var dims = function () {
+    return [].slice.call(document.querySelectorAll('.ott-dim')).filter(function (e) { return !e.hidden; })
+      .map(function (e) { return { id: e.getAttribute('data-ott-dim'), text: e.textContent, active: e.hasAttribute('data-active'), r: rect(e) }; });
+  };
+  var drag = async function (id, v) {
+    var r = q('#ott-slider-' + id);
+    r.focus();
+    r.value = String(v);
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(150);
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(50);
+  };
+  var press = async function (label) { q('#menu [aria-label="' + label + '"]').click(); await sleep(150); };
+  await sleep(300);
+  try {
+`;
+const PROBE_TAIL = `
+  } catch (e) { out.errors.push('probe: ' + e.message); }
+  await sleep(100);
+  out.self = window.__ottSelf;
+  out.warn = window.__ottWarn;
+  var s = btoa(unescape(encodeURIComponent(JSON.stringify(out))));
+  if (parent !== window) parent.postMessage({ probe: s }, '*');
+  else { var pre = document.createElement('pre'); pre.id = 'out'; pre.textContent = s; document.body.appendChild(pre); }
+})();
+`;
+const HOST_SCRIPT = `var msgs = [], told = false;
+addEventListener('message', function (e) {
+  var d = e.data || {};
+  if (d.probe) {
+    document.getElementById('out').textContent = d.probe;
+    document.getElementById('msgs').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(msgs))));
+    return;
+  }
+  msgs.push({ origin: e.origin, data: d });
+  if (d.type === 'ready' && !told) {
+    told = true;
+    document.querySelector('iframe').contentWindow.postMessage({ type: 'set', version: 1, payload: { values: { width: 600 }, finish: null } }, '*');
+  }
+});`;
+
+const b64json = (s) => JSON.parse(Buffer.from(s, 'base64').toString('utf8'));
+
+export async function runProbe(dir, body, { size: [w, h] = [1280, 800], budget = 6000, hash = '', mode = 'iframe', serve: overHttp = false } = {}) {
+  const lib = path.join(dir, 'lib');
+  fs.writeFileSync(path.join(lib, 'probe-early.js'), PROBE_EARLY);
+  fs.writeFileSync(path.join(lib, 'probe.js'), PROBE_HEAD + body + PROBE_TAIL);
+  const index = path.join(lib, 'index.html');
+  fs.writeFileSync(index, fs.readFileSync(index, 'utf8')
+    .replace('<script src=', '<script src="probe-early.js"></script>\n<script src=')
+    .replace('</body>', '<script src="probe.js"></script>\n</body>'));
+  fs.writeFileSync(path.join(dir, 'host.html'), `<!DOCTYPE html><html><body style="margin:0">
+<iframe src="lib/index.html${hash}" style="border:0;display:block;width:${w}px;height:${h}px"></iframe><pre id="out"></pre><pre id="msgs"></pre>
+<script>${HOST_SCRIPT}</script>
+</body></html>`);
+  const site = overHttp ? await serve(dir) : null;
+  try {
+    const at = (rel) => (site ? `${site.origin}/${rel}` : fileUrl(path.join(dir, rel)));
+    const page = mode === 'self' ? at('lib/index.html') + hash.replaceAll('{ORIGIN}', site?.origin ?? '') : at('host.html');
+    if (site) fs.writeFileSync(path.join(dir, 'host.html'), fs.readFileSync(path.join(dir, 'host.html'), 'utf8').replaceAll('{ORIGIN}', site.origin));
+    const html = await dumpDom(page, mode === 'self' ? [w, h] : [Math.max(w, 500), h + 40], budget);
+    const m = /<pre id="out">([A-Za-z0-9+/=]*)<\/pre>/.exec(html);
+    assert.ok(m && m[1], '프로브 결과가 없어요(페이지가 멈췄을 수 있어요)');
+    const out = b64json(m[1]);
+    if (site) out.origin = site.origin;
+    const host = /<pre id="msgs">([A-Za-z0-9+/=]*)<\/pre>/.exec(html);
+    if (mode !== 'self') out.host = host && host[1] ? b64json(host[1]) : [];
+    return out;
+  } finally {
+    site?.close();
+  }
+}

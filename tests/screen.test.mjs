@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { root, project, ott, filesUnder, browser, dumpDom, fileUrl, screenshot, drewSomething } from './helpers.mjs';
+import { root, project, ott, filesUnder, browser, runProbe, fileUrl, screenshot, drewSomething } from './helpers.mjs';
 
 const DEFAULT = path.join(root, 'core', 'screen-default');
 
@@ -84,56 +84,7 @@ test('기본 레이아웃은 ott 객체만 쓴다(고정 코드 전역·three.js
 });
 
 // ---- 브라우저(있을 때만) ----
-// lib/를 만들고, lib/index.html 끝에 시험용 프로브를 넣고, 정해진 크기의 iframe에 연 부모 페이지를 만든다.
-// 프로브는 화면을 사람처럼 조작하고(입력·클릭) 결과 out을 부모에게 보낸다. 부모는 그것을 DOM에 적는다(--dump-dom으로 읽음).
-// 헤드리스 창은 폭이 500보다 좁아지지 않으므로 360×600은 iframe 크기로 맞춘다.
-const PROBE_HEAD = `(async function () {
-  var out = { errors: [] };
-  window.addEventListener('error', function (e) { out.errors.push(String(e.message)); });
-  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-  var q = function (s) { return document.querySelector(s); };
-  var rect = function (el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-  var val = function (id) { var e = q('[data-ott-value="' + id + '"]'); return e ? e.textContent : null; };
-  var why = function (id) { return q('#ott-slider-' + id).closest('.slider').querySelector('.why').textContent; };
-  var dims = function () {
-    return [].slice.call(document.querySelectorAll('.ott-dim')).filter(function (e) { return !e.hidden; })
-      .map(function (e) { return { id: e.getAttribute('data-ott-dim'), text: e.textContent, active: e.hasAttribute('data-active'), r: rect(e) }; });
-  };
-  var drag = async function (id, v) {
-    var r = q('#ott-slider-' + id);
-    r.focus();
-    r.value = String(v);
-    r.dispatchEvent(new Event('input', { bubbles: true }));
-    await sleep(150);
-    r.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(50);
-  };
-  var press = async function (label) { q('#menu [aria-label="' + label + '"]').click(); await sleep(150); };
-  await sleep(300);
-  try {
-`;
-const PROBE_TAIL = `
-  } catch (e) { out.errors.push('probe: ' + e.message); }
-  var s = JSON.stringify(out);
-  parent.postMessage({ probe: btoa(unescape(encodeURIComponent(s))) }, '*');
-})();
-`;
-
-async function runProbe(dir, body, [w, h] = [1280, 800], budget = 6000) {
-  const lib = path.join(dir, 'lib');
-  fs.writeFileSync(path.join(lib, 'probe.js'), PROBE_HEAD + body + PROBE_TAIL);
-  const index = path.join(lib, 'index.html');
-  fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace('</body>', '<script src="probe.js"></script>\n</body>'));
-  fs.writeFileSync(path.join(dir, 'host.html'), `<!DOCTYPE html><html><body style="margin:0">
-<iframe src="lib/index.html" style="border:0;display:block;width:${w}px;height:${h}px"></iframe><pre id="out"></pre>
-<script>addEventListener('message', function (e) { if (e.data && e.data.probe) document.getElementById('out').textContent = e.data.probe; });</script>
-</body></html>`);
-  const html = await dumpDom(fileUrl(path.join(dir, 'host.html')), [Math.max(w, 500), h + 40], budget);
-  const m = /<pre id="out">([A-Za-z0-9+/=]*)<\/pre>/.exec(html);
-  assert.ok(m && m[1], '프로브 결과가 없어요(페이지가 멈췄을 수 있어요)');
-  return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
-}
-
+// 브라우저 시험은 tests/helpers.mjs의 runProbe(lib/에 시험용 프로브를 넣고 --dump-dom으로 결과를 읽음)로 한다.
 const noBrowser = !browser && '헤드리스 브라우저가 없어 건너뜀';
 
 test('브라우저: 슬라이더를 끌면 값·한계·막은 원인이 화면에 반영되고 되돌리기·다시 하기가 동작한다', { skip: noBrowser }, async () => {
@@ -213,7 +164,7 @@ for (const [w, h] of [[360, 600], [1280, 800]]) {
       c.cfg.screen = { partList: true };
     });
     assert.equal(ott('build', dir).status, 0);
-    const out = await runProbe(dir, LAYOUT, [w, h]);
+    const out = await runProbe(dir, LAYOUT, { size: [w, h] });
     assert.deepEqual(out.errors, []);
     const vp = out.viewport;
     assert.deepEqual([vp.w, vp.h], [w, h]);
@@ -242,7 +193,7 @@ test('브라우저: 마감이 없으면 마감 선택이, 설정에서 끄면 �
     out.parts = q('#parts').hidden;
     out.submit = q('#submit').hidden;
   `);
-  assert.deepEqual(out, { errors: [], finishes: true, parts: true, submit: true });
+  assert.deepEqual({ errors: out.errors, finishes: out.finishes, parts: out.parts, submit: out.submit }, { errors: [], finishes: true, parts: true, submit: true });
 });
 
 test('브라우저: 화면이 더 높은 약속 번호를 요구하면 알리고 멈춘다(3D를 그리지 않는다)', { skip: noBrowser }, async () => {
@@ -317,7 +268,7 @@ test('브라우저: 분해는 파츠를 바닥에 겹치지 않게 펼치고 위
     out.stateOff = ott.state().exploded;
     await sleep(1700);
     out.after = { boxes: boxes(), cam: cam(), dims: shownDims() };
-  `, [1280, 800], 12000);
+  `, { budget: 12000 });
   assert.deepEqual(out.errors, []);
   assert.equal(out.canExplode, true);
   assert.equal(out.result, true);
@@ -348,7 +299,7 @@ test('브라우저: 합쳐진 바디(파츠 하나)에서는 분해 버튼이 �
     out.disabledLook = b.getAttribute('aria-disabled');
     b.click();
     await sleep(150);
-    out.notice = [].slice.call(document.querySelectorAll('.ott-notice')).map(function (n) { return n.textContent; });
+    out.notice = [].slice.call(document.querySelectorAll('.ott-notice[data-ott-brief]')).map(function (n) { return n.textContent; });
     out.label = b.getAttribute('aria-label');
     out.pressed = b.getAttribute('aria-pressed');
     out.dims = [].slice.call(document.querySelectorAll('.ott-dim')).filter(function (e) { return !e.hidden; }).length;

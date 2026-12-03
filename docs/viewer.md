@@ -34,4 +34,4 @@ r155 이후 three.js는 색 관리가 켜져 있고 빛 세기가 물리 단위�
 
 ## 시험
 
-`tests/build.test.mjs`는 헤드리스 Chrome/Edge가 있으면(`OTT_BROWSER`로 경로 지정 가능) 첫 화면 스크린샷이 비어 있지 않은지 `file://`과 sandbox iframe(로컬 http) 두 경우로 본다. `tests/screen.test.mjs`는 `lib/`에 시험용 프로브를 넣어 기본 레이아웃을 조작하고(`--dump-dom`) 360×600·1280×800 레이아웃을 본다. 헤드리스 창은 폭 500보다 좁아지지 않아 360×600은 그 크기의 iframe으로 연다. 브라우저가 없으면 브라우저 시험만 건너뛴다.
+`tests/build.test.mjs`는 헤드리스 Chrome/Edge가 있으면(`OTT_BROWSER`로 경로 지정 가능) 첫 화면 스크린샷이 비어 있지 않은지 `file://`과 sandbox iframe(로컬 http) 두 경우로 본다. `tests/screen.test.mjs`는 `lib/`에 시험용 프로브를 넣어 기본 레이아웃을 조작하고(`--dump-dom`) 360×600·1280×800 레이아웃을 본다. 헤드리스 창은 폭 500보다 좁아지지 않아 360×600은 그 크기의 iframe으로 연다. `tests/channel.test.mjs`는 같은 프로브(`tests/helpers.mjs`의 `runProbe`)로 통로 메시지를 로컬 http 부모 페이지·단독(file://, http)에서 받아 본다([channel.md](channel.md)). 브라우저가 없으면 브라우저 시험만 건너뛴다.

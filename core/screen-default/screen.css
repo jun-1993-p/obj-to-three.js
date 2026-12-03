@@ -85,10 +85,13 @@ h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 .ott-dim[data-active] { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 .ott-notice { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: 10; }
 /* 잠깐 보이는 알림(예: 파츠가 하나라 분해할 수 없음). 3D를 덮지 않고 위 가운데에 뜬다. */
-.ott-notice[data-ott-brief] {
+/* 계속 보이는 안내(예: iframe 주소에 받는 쪽 origin=이 없어 값을 보내지 않음). 덮지 않고 위 가운데에 둔다. */
+.ott-notice[data-ott-brief], .ott-notice[data-ott-hint] {
   inset: 16px auto auto 50%; transform: translateX(-50%); display: block; max-width: min(420px, calc(100% - 32px));
   padding: 8px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px;
 }
+.ott-notice[data-ott-hint] { color: var(--warn); }
+.ott-notice[data-ott-hint] ~ .ott-notice[data-ott-brief] { top: 72px; }
 
 /* 좁은 화면: 버튼은 왼쪽 위 가로줄, 패널은 아래 */
 @media (max-width: 720px) {

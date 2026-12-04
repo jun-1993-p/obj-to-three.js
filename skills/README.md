@@ -23,3 +23,5 @@ mkdir -p .claude/skills && cp -R <이 저장소>/skills/ott-setup .claude/skills
 ## 이 저장소에서
 
 `skills/ott-setup/scripts/core/`는 저장소 `core/`의 사본이다. `core/`를 고친 뒤 `npm run skill`로 다시 복사한다(시험이 두 곳이 같은지 본다).
+
+`ott-setup` 말고는 고정 코드를 따로 들고 있지 않다. 예를 들어 `ott-plan`의 `scripts/plan.mjs`는 프로젝트의 `core/`(셋업이 설치한 것)를 불러 쓰므로, 셋업 전에 부르면 `ott-setup`부터 하라고 안내하고 멈춘다.

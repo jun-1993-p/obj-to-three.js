@@ -6,11 +6,29 @@
 
 **설계 기록:** [파츠 구분 단계의 방식](../../obj-to-threejs-skills/issues/07-part-naming.md), [슬라이더 구성 단계의 방식](../../obj-to-threejs-skills/issues/08-slider-setup.md), [예외적인 OBJ의 처리](../../obj-to-threejs-skills/issues/26-irregular-obj.md). 전체 지도는 [map.md](../../obj-to-threejs-skills/map.md).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 합성 OBJ 하나로 스킬 흐름을 따라가면 `check`를 통과하는 `config.json`이 나온다(AI 층 시험은 사람이 돌림, 합격은 검사기 통과뿐).
-- [ ] 미정이 있으면 카드로 묻고 답한 경로만 `marks`에서 `open` → `user`(질문과 답 원문)로 바뀐다.
-- [ ] "알아서 해"에서 미정이 `marks`에 남고 스킬이 `ott-attr-edit`을 안내한다.
-- [ ] 슬라이더 지시가 없으면 지시를 요구하고 임의로 만들지 않는다.
-- [ ] 다시 실행해도 사람이 정한 값은 그대로이고 AI 추측만 다시 추측된다.
-- [ ] 푸는 방법을 묶지 않고 결과를 받는 약속과 검사 기준만 정한 가이드다.
+- [x] 합성 OBJ 하나로 스킬 흐름을 따라가면 `check`를 통과하는 `config.json`이 나온다(AI 층 시험은 사람이 돌림, 합격은 검사기 통과뿐).
+- [x] 미정이 있으면 카드로 묻고 답한 경로만 `marks`에서 `open` → `user`(질문과 답 원문)로 바뀐다.
+- [x] "알아서 해"에서 미정이 `marks`에 남고 스킬이 `ott-attr-edit`을 안내한다.
+- [x] 슬라이더 지시가 없으면 지시를 요구하고 임의로 만들지 않는다.
+- [x] 다시 실행해도 사람이 정한 값은 그대로이고 AI 추측만 다시 추측된다.
+- [x] 푸는 방법을 묶지 않고 결과를 받는 약속과 검사 기준만 정한 가이드다.
+
+## 구현 메모
+
+- 스킬은 `skills/ott-plan/`: `SKILL.md`(흐름), `references/guide.md`(규칙마다 "왜" 한 줄), `references/config.md`(쓰는 항목의 모양), `assets/cards.html`(카드 페이지 틀), `scripts/plan.mjs`. 스크립트는 프로젝트의 `core/`를 불러 쓰고 고정 코드 사본을 들지 않는다.
+- `plan.mjs` 명령: `facts`(파츠·상자·크기·전체 상자·단위·지시·marks·`spec.md`의 어긋남·OBJ 알림·곡면 후보를 JSON으로, 쓰기 없음), `merge <추측.json>`(추측의 최상위 항목을 통째로 바꾸고 `item`·`model.obj`·`model.hash`는 둠, `user` 경로는 옛 값으로 되돌림, 끝에 `check`), `answer <답.json>`(답한 경로만 `open` → `user: { q, a }`, `value`가 없으면 "그대로 둬", 틀린 답이 하나라도 있으면 아무것도 안 씀, `base`가 다르면 알림), `cards`(`plan-cards.html` 굽기, 미정이 없으면 안 만듦).
+- 미정 표시에 선택 `options`(카드에 3개까지)·`group`(카드 하나로 묶음, 답에 `이름 번호`를 붙여 펼침)·`q`(질문)를 더했다. 검사기는 `open`/`user`만 보므로 고정 코드는 바꾸지 않았다.
+- 카드 페이지는 three.js 없이 캔버스 2D 평행 투영으로 파츠 삼각형을 그린다(끌어서 돌리기). 강조 파츠: 파츠 경로는 그 파츠, 슬라이더는 조절하는 구간이 지나는 파츠. 치수선은 `measure`. 결과 복사 JSON은 `{ ott: 'plan-answers', base, answers: [{ path, q, a, value? }] }`.
+- 후보는 값 그대로이거나 `{ label, value }`(목록·객체 값). 목록·객체 항목에 직접 입력한 답은 `free: true`로 와서 `answer`가 아무것도 바꾸지 않고 알린다(AI가 추측에 반영해 `merge` 후 값과 함께 다시 `answer`). 연동·따라 바뀌는 치수를 "없음"으로 추측해도 빈 값(`also: []`, `follows: {}`)에 미정을 달아 묻는다.
+- 묶음 답의 번호는 묶음 밖 파츠가 쓰는 같은 이름의 번호를 피해 작은 번호부터 붙이고, 결과 역할 이름이 겹치면 페이지가 복사를 막는다.
+- `answer`는 `item`·`model.obj`·`model.hash`·`marks`를 고치지 않고, `base`가 있을 때만 바뀜을 알린다(채팅 답에는 없음). 값이 없는 항목(단위 미정)의 "그대로 둬"는 미정으로 남긴다. `merge`는 추측의 `user` 표시를 쓰지 않고, 옛 값이 없는 `user` 표시는 버린다.
+- 사람이 정한 값이 든 칸을 새 추측이 지웠으면(예: 슬라이더를 뺌) 그 칸을 옛 것으로 통째로 되살린다.
+- 시험은 `tests/plan.test.mjs`(설치한 스킬 폴더에서 스크립트를 돌림, 카드 페이지는 헤드리스 브라우저가 있을 때 실제로 눌러 본 결과를 `answer`로 반영).
+
+## 남긴 것
+
+- AI 층 시험(합성 OBJ로 스킬 흐름 전체)은 돌리지 않았다. 사람이 돌릴 몫이다. 결정적인 부분(추측 → `merge` → `check` 통과, 카드 → `answer`)은 시험이 본다.
+- "고를 수 있는 값 목록"은 고정 코드에 항목이 없어, 지시받으면 지원하지 않는다고 알리고 연속값으로 만들게 가이드에 적었다.
+- 레이아웃·사례·전역 기본값은 16번 몫이라 `SKILL.md`에 넣지 않았다.

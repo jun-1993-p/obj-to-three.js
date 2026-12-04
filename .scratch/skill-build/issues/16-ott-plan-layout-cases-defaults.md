@@ -20,7 +20,7 @@
 - `merge`는 추측에 `layout`·`screen`·`cases`가 있어도 쓰지 않는다(그 경로의 추측 표시도 버림). 화면만 바꾸는 호출은 `layout` 명령만 써서 `parts`·`sliders`가 바뀌지 않는다.
 - `config.json` 새 항목: `layout: { from: skill|global, changes: [문장] }`(그대로면 `[]`, 미정 아님), `cases: { <이름>: use|refer|skip }`. 검사기가 모양을 본다. `spec.md`는 레이아웃을 출발점·바꾼 점으로, 사례를 '내장 변형·확장'에 적는다.
 - 전역 폴더는 `core/home.mjs`(`OTT_HOME`이 있으면 그 폴더). `build`의 `ensureScreen`이 전역 화면을 먼저 보고, `index.html`·`<!-- ott:core -->` 자리·`OTT.start({ contract })` 번호(고정 코드 `viewer.js`의 `CONTRACT`와 같아야 함) 중 하나라도 어긋나면 알리고 스킬 기본값을 쓴다.
-- 레이아웃 인터뷰 중에는 `ott-plan`이 프로젝트 `screen/`을 직접 고친다. 미리보기와 전역 저장에 실제 화면 파일이 필요해서다. `ott-build`는 `screen/`이 있으면 덮어쓰지 않으므로 그대로 조립된다.
+- 사용자 결정: `ott-plan`은 사용자의 허락이 있으면 레이아웃 인터뷰 중에 프로젝트 `screen/`을 직접 고칠 수 있다(고치기 전에 한 번 묻는다). 미리보기와 전역 저장에 실제 화면 파일이 필요해서다. 허락하지 않으면 `changes`에만 적고 `ott-build`가 반영하며, 전역 저장은 `screen/`에 반영된 뒤에만 묻는다. `ott-build`는 `screen/`이 있으면 덮어쓰지 않으므로 그대로 조립된다.
 - 사례 형식(색인 줄 `- <이름>: <요약>`, `case.md` 앞머리 키 `symptom`·`features`·`solution`·`caveats`·`contract`)은 `docs/cases.md`에 정했다. 19번이 이 형식으로 쓴다.
 - 화면 안내는 `docs/screen.md`·`docs/channel.md`를 `npm run skill`이 `skills/ott-plan/references/`로 복사한다(시험이 같은지 본다). `SKILL.md`는 화면을 고칠 때만 읽으라고 링크한다.
 - 시험은 `tests/plan-layout.test.mjs`(스킬 명령), `tests/home.test.mjs`(build의 전역 화면), `check`·`spec` 시험에 한 건씩. 시험 도우미가 `OTT_HOME`을 빈 임시 폴더로 바꿔 개발자 홈 폴더를 읽지 않는다.

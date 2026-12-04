@@ -68,4 +68,4 @@ Blocked by: 09
 - 최종 답: 흡수하지 않고 나눔. 처음 지정은 `ott-plan`, 나중 수정은 `ott-layout-edit`.
 
 - [사례 자료 활용 방식](15-case-usage.md) 중 사용자 결정: `ott-layout-edit`를 없애고 `ott-plan`에 흡수한다(위 "최종 답"을 뒤집음). 나중 수정도 `ott-plan`을 불러 레이아웃만 다룬다. 지킬 규칙: 화면만 바꿀 때는 파츠·슬라이더를 다시 추측하지 않는다, 레이아웃은 요청이 있을 때만 다루고 처음 실행에서만 예시 화면을 보여 주며 묻는다, 미리보기를 반복해 확정한다, 화면 안내(연결 약속)는 필요할 때만 읽는 참고 파일로 분리한다. 확정 뒤에는 `ott-spec` → `ott-build`. 이 티켓과 다른 티켓의 `ott-layout-edit` 표기는 기록으로 두고, 앞으로는 `ott-plan`으로 읽는다.
-- skill-build 16 구현: 레이아웃 인터뷰 중에는 `ott-plan`이 프로젝트 `screen/`을 직접 고친다(위 "ott-build가 화면 파일을 만들거나 고친다"를 바꿈). 예시 화면 미리보기와 전역 `~/.ott/screen/` 저장에 실제 화면 파일이 필요해서다. 결정은 그대로 `config.json`의 `layout`(출발점·바꾼 점)에 적고, `ott-build`는 `screen/`이 있으면 덮어쓰지 않고 조립만 한다.
+- skill-build 16 구현과 사용자 결정: `ott-plan`은 사용자의 허락이 있으면 레이아웃 인터뷰 중에 프로젝트 `screen/`을 직접 고칠 수 있다(위 "ott-build가 화면 파일을 만들거나 고친다"를 바꿈). 허락하지 않으면 바꾼 점만 `layout.changes`에 적고 화면 파일은 `ott-spec` → `ott-build`가 반영한다. 예시 화면 미리보기와 전역 `~/.ott/screen/` 저장에 실제 화면 파일이 필요해서다. 결정은 그대로 `config.json`의 `layout`(출발점·바꾼 점)에 적고, `ott-build`는 `screen/`이 있으면 덮어쓰지 않고 조립만 한다.

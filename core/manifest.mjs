@@ -12,7 +12,7 @@ export const fileHash = (file) =>
   crypto.createHash('sha256').update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
 
 // core/ 안의 파일(MANIFEST 제외) 상대 경로, 정렬
-function coreFiles(coreDir, sub = '') {
+export function coreFiles(coreDir, sub = '') {
   return fs.readdirSync(path.join(coreDir, sub), { withFileTypes: true }).flatMap((e) => {
     const rel = sub ? `${sub}/${e.name}` : e.name;
     if (e.isDirectory()) return coreFiles(coreDir, rel);
@@ -25,6 +25,12 @@ function coreFiles(coreDir, sub = '') {
 export function coreHash(coreDir) {
   const lines = coreFiles(coreDir).map((rel) => `${fileHash(path.join(coreDir, rel))}  ${rel}\n`);
   return crypto.createHash('sha256').update(lines.join('')).digest('hex');
+}
+
+// 지금 core/로 MANIFEST를 다시 쓴다(ott-setup이 설치·교체 직후에 부른다).
+export function writeManifest(coreDir) {
+  const lines = coreFiles(coreDir).map((rel) => `${fileHash(path.join(coreDir, rel))}  ${rel}\n`);
+  fs.writeFileSync(path.join(coreDir, MANIFEST), `# ott-setup이 쓴 고정 코드 해시. 손으로 고치지 않는다.\n${lines.join('')}`);
 }
 
 // MANIFEST와 지금 core/를 견준다. 결과: [{ level, path, msg }]. 파일 단위로 알리므로 path는 JSON 경로가 아니라

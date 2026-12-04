@@ -2,6 +2,7 @@
 // 만드는 것(둘 다 core/에 커밋해 스킬에 동봉한다. AI는 빌드 없이 복사만 한다):
 //  - core/three.min.js: three.js r187 + OrbitControls를 전역 THREE로 내는 미니파이 IIFE 한 파일
 //  - core/engine.js:    core/engine.mjs를 전역 OTT_ENGINE으로 내는 IIFE(브라우저용 같은 엔진)
+// 번들 뒤에는 npm run skill로 스킬 안 core/ 사본도 맞춘다.
 // engine.js 머리 주석에 engine.mjs의 해시를 적는다. 시험이 engine.mjs와 어긋났는지 이 해시로 본다.
 import fs from 'node:fs';
 import path from 'node:path';

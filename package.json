@@ -5,7 +5,8 @@
   "description": "OBJ → three.js 조절기 스킬 세트. 고정 코드(core/)는 Node 내장 모듈만 쓴다.",
   "scripts": {
     "test": "node --test \"tests/*.test.mjs\"",
-    "bundle": "node build/bundle.mjs"
+    "bundle": "node build/bundle.mjs",
+    "skill": "node build/skill.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

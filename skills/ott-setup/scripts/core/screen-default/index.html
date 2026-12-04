@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>조절기</title>
+<link rel="stylesheet" href="screen.css">
+</head>
+<body>
+<!-- 기본 레이아웃(D안). 프로젝트의 screen/으로 복사된 뒤에는 그 프로젝트의 화면 파일이라 마음대로 고쳐도 된다.
+     약속: 아래 ott:core 자리에 ott-build가 고정 코드 <script>를 넣는다. 화면 스크립트는 그 뒤에 둔다. -->
+<div id="view"></div>
+<nav id="menu" aria-label="보기 도구"></nav>
+<aside id="panel" aria-label="치수와 옵션">
+  <header>
+    <h1 id="name"></h1>
+    <p id="size"></p>
+  </header>
+  <section id="sliders"></section>
+  <section id="finishes" hidden>
+    <h2>마감</h2>
+    <div class="chips"></div>
+  </section>
+  <section id="parts" hidden>
+    <h2>파츠</h2>
+    <ul></ul>
+  </section>
+  <button id="submit" class="primary" type="button" hidden>이 치수로 보내기</button>
+</aside>
+<!-- ott:core -->
+<script src="screen.js"></script>
+</body>
+</html>

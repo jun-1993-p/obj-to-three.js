@@ -277,11 +277,13 @@ test('값 있는 절: 지시 원문·질문과 답·따라 바뀌는 치수·부
     full(cfg);
     cfg.instruction = '폭과 높이를 바꾸고 싶어요.\n상판 두께도요.';
     cfg.screen = { partsList: true };
-    cfg.layout = { base: 'default' };
+    cfg.layout = { from: 'global', changes: ['슬라이더 패널을 왼쪽에 둔다.'] };
+    cfg.cases = { 'twist-leg': 'use', bent: 'refer' };
     cfg.behaviors = ['폭을 바꿔도 다리 굵기는 그대로다.', '높이를 최소로 해도 에이프런이 바닥에 닿지 않는다.'];
     cfg.marks = {
       '/sliders/top/max': { user: { q: '상판 두께는 얼마까지?', a: '60mm까지요.' } },
       '/sliders/width/step': { user: '10mm 간격 (지시)' },
+      '/cases/twist-leg': { user: { q: '사례 twist-leg을 그대로 쓸까요?', a: '네' } },
       '/layout': { open: '레이아웃을 아직 안 정했어요.', options: ['기본', '세로'] },
     };
   });
@@ -297,15 +299,18 @@ test('값 있는 절: 지시 원문·질문과 답·따라 바뀌는 치수·부
   assert.deepEqual(table(section(md, '질문과 답')), [
     { '항목': '/sliders/top/max', '질문': '상판 두께는 얼마까지?', '답': '60mm까지요.' },
     { '항목': '/sliders/width/step', '질문': '(질문 없이 사람이 정함)', '답': '10mm 간격 (지시)' },
+    { '항목': '/cases/twist-leg', '질문': '사례 twist-leg을 그대로 쓸까요?', '답': '네' },
   ]);
 
   const follow = section(md, '따라 바뀌는 치수, 형상 유지, 부착 관계');
   assert.deepEqual(table(follow), [{ '치수': '에이프런 길이 (apron)', '잰 곳': 'x -39 ~ 39', '원본값': '780 mm', '하한': '-' }]);
   assert.ok(follow.includes('다리 1가 상판 안쪽(x)'));
   assert.ok(follow.includes('ext/apron.js'));
+  assert.ok(follow.includes('- 사례 twist-leg: 그대로 쓰기 (~/.ott/cases/twist-leg/)'), follow);
+  assert.ok(follow.includes('- 사례 bent: 참고만 (~/.ott/cases/bent/)'), follow);
 
   const screen = section(md, '마감, 화면 항목, 레이아웃');
-  for (const s of ['오크', '월넛', 'partsList', 'default']) assert.ok(screen.includes(s), s);
+  for (const s of ['오크', '월넛', 'partsList', '- 출발점: 전역 기본 레이아웃(~/.ott/screen/)', '- 바꾼 점: 슬라이더 패널을 왼쪽에 둔다.']) assert.ok(screen.includes(s), s);
 
   assert.ok(section(md, '확인할 동작').includes('- 폭을 바꿔도 다리 굵기는 그대로다.\n- 높이를 최소로 해도 에이프런이 바닥에 닿지 않는다.'));
   assert.deepEqual(table(section(md, '미정 항목')), [{ '항목': '/layout', '이유': '레이아웃을 아직 안 정했어요.', '후보': '기본, 세로' }]);

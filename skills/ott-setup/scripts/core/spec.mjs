@@ -195,11 +195,25 @@ function followSection(config) {
     ...(Array.isArray(e?.pairs) && e.pairs.length ? [`- 확장 검사 \`${e.file}\`: ${listOf(e.pairs.map((p) => p.join(' ↔ ')))}`] : []),
   ]);
   const rules = (Array.isArray(config.rules) ? config.rules : []).map((r) => `- ${ruleLabel(config, r)}`);
+  const cases = Object.entries(isObj(config.cases) ? config.cases : {})
+    .map(([n, c]) => `- 사례 ${n}: ${CASE_LABEL[c] ?? c} (~/.ott/cases/${n}/)`);
   return [
     '따라 바뀌는 치수', '', follows, '',
     '형상 유지', '', kept.join('\n') || '(없음)', '',
-    '내장 변형·확장', '', [...builtins, ...exts].join('\n') || '(없음)', '',
+    '내장 변형·확장', '', [...builtins, ...exts, ...cases].join('\n') || '(없음)', '',
     '부착 관계', '', rules.join('\n') || '(없음)',
+  ].join('\n');
+}
+
+const CASE_LABEL = { use: '그대로 쓰기', refer: '참고만', skip: '안 쓰기' };
+const LAYOUT_FROM_LABEL = { skill: '스킬 기본 레이아웃', global: '전역 기본 레이아웃(~/.ott/screen/)' };
+
+function layoutList(l) {
+  if (!isObj(l)) return valueList(l);
+  const changes = Array.isArray(l.changes) ? l.changes : [];
+  return [
+    `- 출발점: ${LAYOUT_FROM_LABEL[l.from] ?? l.from}`,
+    ...(changes.length ? changes.map((c) => `- 바꾼 점: ${c}`) : ['- 바꾼 점: 없음(출발점 그대로)']),
   ].join('\n');
 }
 
@@ -208,7 +222,7 @@ function screenSection(config) {
   return [
     '마감', '', finishes.map((f) => `- ${finishName(f)}${isObj(f) && f.id !== undefined ? ` (${f.id})` : ''}`).join('\n') || '(없음)', '',
     '화면 항목', '', valueList(config.screen) ?? '(없음)', '',
-    '레이아웃', '', valueList(config.layout) ?? '(없음)',
+    '레이아웃', '', layoutList(config.layout) ?? '(없음)',
   ].join('\n');
 }
 

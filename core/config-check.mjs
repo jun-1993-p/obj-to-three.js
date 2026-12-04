@@ -121,6 +121,9 @@ export function checkConfig(config, model, exts) {
     }
   }
 
+  checkLayout(config, err);
+  checkCases(config, err);
+
   // marks: 가리키는 경로가 있어야 한다
   if (config.marks !== undefined) {
     if (!isObj(config.marks)) err('/marks', '경로를 키로 하는 { } 객체여야 해요.');
@@ -138,6 +141,30 @@ export function checkConfig(config, model, exts) {
     }
   }
   return out;
+}
+
+// 레이아웃: 출발점(skill: 스킬 기본값, global: 전역 ~/.ott/screen/)과 그 출발점에서 바꾼 점. 기본값을 그대로 두면 changes가 [].
+// 미정이 아니라 사람의 레이아웃이다(ott-plan이 처음 실행에서 묻고 적는다).
+export const LAYOUT_FROM = ['skill', 'global'];
+function checkLayout(config, err) {
+  if (config.layout === undefined) return;
+  const l = config.layout;
+  if (!isObj(l)) return err('/layout', `{ "from": ${LAYOUT_FROM.map((f) => `"${f}"`).join(' | ')}, "changes": ["문장", ...] } 모양으로 적으세요.`);
+  if (!LAYOUT_FROM.includes(l.from)) err('/layout/from', `출발점 '${l.from ?? ''}'를 몰라요. ${LAYOUT_FROM.join(', ')} 중 하나를 쓰세요.`);
+  if (!Array.isArray(l.changes)) return err('/layout/changes', '출발점에서 바꾼 점을 ["문장", ...] 목록으로 적으세요(그대로면 []).');
+  l.changes.forEach((c, i) => {
+    if (typeof c !== 'string' || !c.trim()) err(`/layout/changes/${i}`, '바꾼 점을 빈 칸이 아닌 문장 하나로 적으세요.');
+  });
+}
+
+// 사례 선택: 전역 사례 이름 → use(그대로 쓰기) | refer(참고만) | skip(안 쓰기). ott-build는 다시 묻지 않는다.
+export const CASE_CHOICES = ['use', 'refer', 'skip'];
+function checkCases(config, err) {
+  if (config.cases === undefined) return;
+  if (!isObj(config.cases)) return err('/cases', '사례 이름을 키로 하는 { } 객체여야 해요.');
+  for (const [name, c] of Object.entries(config.cases)) {
+    if (!CASE_CHOICES.includes(c)) err(`/cases/${esc(name)}`, `사례 선택 '${c}'를 몰라요. ${CASE_CHOICES.join(', ')}(그대로 쓰기·참고만·안 쓰기) 중 하나를 쓰세요.`);
+  }
 }
 
 const MEASURE_SHAPE = '{ "axis": ..., "from": ..., "to": ... } 모양으로 적으세요.';

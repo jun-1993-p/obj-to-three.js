@@ -4,7 +4,8 @@
 //  - 화면 파일: 프로젝트 screen/의 파일을 lib/ 바로 아래에 복사한다. index.html은 screen/index.html에서
 //               <!-- ott:core --> 자리를 고정 코드·모델·설정·확장 <script>로 바꾼 것이다(그 자리가 없으면 오류).
 //               넣는 <script>에는 charset="utf-8"을 붙인다(화면에 <meta charset>가 없어도 안내 문장이 깨지지 않게).
-//               screen/이 없으면 먼저 기본 레이아웃(core/screen-default/)을 screen/으로 복사한다(있으면 건드리지 않는다).
+//               screen/이 없으면 먼저 기본 레이아웃을 screen/으로 복사한다(있으면 건드리지 않는다). 원본은 전역
+//               ~/.ott/screen/(ADR-0003)이 있고 약속 번호가 같으면 그것, 아니면 스킬 기본값(core/screen-default/)이다.
 //  - model.js:  window.OTT_MODEL = { parser, unit, parts: [{ name, candidate?, vertices: [x,y,z,...], faces: [i,j,k,...] }] }
 //               좌표는 소수 둘째 자리로 반올림하고 같은 좌표의 꼭짓점은 하나로 합친다(ADR-0004).
 //  - config.js: window.OTT_CONFIG = config.json 내용
@@ -16,6 +17,7 @@ import path from 'node:path';
 import { PARSER_VERSION } from './obj.mjs';
 import { coreHash, fileHash } from './manifest.mjs';
 import { EXTENSION_FILE } from './engine.mjs';
+import { globalScreen } from './home.mjs';
 
 export const BROWSER_FILES = ['three.min.js', 'engine.js', 'viewer.js'];
 export const DEFAULT_SCREEN = 'screen-default'; // core/ 안의 기본 레이아웃 폴더
@@ -64,12 +66,21 @@ export function objHashProblem(dir, config) {
   return { level: '오류', path: '/model/hash', msg: `${why} ott-setup부터 다시 하세요.` };
 }
 
-// screen/이 없으면 기본 레이아웃을 복사한다. 결과: [{ level, path, msg }]
+// screen/이 없으면 기본 레이아웃을 복사한다: 쓸 수 있는 전역 화면이 있으면 그것, 아니면 스킬 기본값.
+// 결과: [{ level, path, msg }]
 export function ensureScreen(dir) {
   const screen = path.join(dir, 'screen');
   if (fs.existsSync(screen)) return [];
+  const keep = '화면을 바꾸려면 screen/을 고치세요(다시 만들어도 덮어쓰지 않아요).';
+  const home = globalScreen(path.join(dir, 'core'));
+  if (home && !home.problem) {
+    fs.cpSync(home.dir, screen, { recursive: true });
+    return [{ level: '알림', path: 'screen/', msg: `화면 파일이 없어 전역 기본 레이아웃(${home.dir})을 복사했어요. ${keep}` }];
+  }
   fs.cpSync(path.join(dir, 'core', DEFAULT_SCREEN), screen, { recursive: true });
-  return [{ level: '알림', path: 'screen/', msg: '화면 파일이 없어 기본 레이아웃을 복사했어요. 화면을 바꾸려면 screen/을 고치세요(다시 만들어도 덮어쓰지 않아요).' }];
+  const out = [{ level: '알림', path: 'screen/', msg: `화면 파일이 없어 기본 레이아웃을 복사했어요. ${keep}` }];
+  if (home) out.unshift({ level: '알림', path: 'screen/', msg: `전역 기본 레이아웃(${home.dir})을 쓰지 않았어요: ${home.problem}. 스킬 기본 레이아웃을 써요. 전역 것을 쓰려면 ott-plan에서 고쳐 다시 저장하세요.` });
+  return out;
 }
 
 // 화면 파일이 lib/로 조립될 수 있는지 본다. 결과: [{ level, path, msg }](오류면 lib/를 만들지 않는다)
@@ -93,12 +104,15 @@ export function screenProblems(dir) {
   return out;
 }
 
-// lib/를 만든다. 결과: [{ level, path, msg }](알림만. 막는 오류는 부르기 전에 걸러진다: screenProblems 포함)
-// 옆 폴더에 다 만든 뒤 lib/와 바꾸므로, 도중에 실패해도 옛 lib/가 남는다.
-export function assembleLib(dir, config, model) {
+// 미리보기 폴더: ott-plan이 레이아웃을 정할 때 여는 조절기(lib/와 같은 구성). lib/는 ott-build의 몫이라 건드리지 않는다.
+export const PREVIEW_DIR = 'plan-preview';
+
+// lib/(또는 target 폴더)를 만든다. 결과: [{ level, path, msg }](알림만. 막는 오류는 부르기 전에 걸러진다: screenProblems 포함)
+// 옆 폴더에 다 만든 뒤 바꾸므로, 도중에 실패해도 옛 폴더가 남는다.
+export function assembleLib(dir, config, model, target = 'lib') {
   const out = [];
   const coreDir = path.join(dir, 'core');
-  const lib = path.join(dir, '.lib-new');
+  const lib = path.join(dir, `.${target}-new`);
   fs.rmSync(lib, { recursive: true, force: true });
   fs.mkdirSync(lib, { recursive: true });
 
@@ -123,8 +137,8 @@ export function assembleLib(dir, config, model) {
   fs.writeFileSync(path.join(lib, 'config.js'), `// ott-build가 config.json에서 쓴 파일. 손으로 고치지 않는다.\nwindow.OTT_CONFIG = ${JSON.stringify(config)};\n`);
   const record = { core: coreHash(coreDir), obj: config.model.hash, parser: PARSER_VERSION };
   fs.writeFileSync(path.join(lib, BUILD_RECORD), JSON.stringify(record, null, 2) + '\n');
-  fs.rmSync(path.join(dir, 'lib'), { recursive: true, force: true });
-  fs.renameSync(lib, path.join(dir, 'lib'));
+  fs.rmSync(path.join(dir, target), { recursive: true, force: true });
+  fs.renameSync(lib, path.join(dir, target));
   return out;
 }
 

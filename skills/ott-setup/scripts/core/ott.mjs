@@ -8,7 +8,9 @@
 //                     (screen-review.mjs: 정적 검사는 알림, 브라우저가 있으면 lib/를 열어 통과·실패·확인 못 함).
 //                     오류(화면 실패 포함)가 있으면 종료 상태 1.
 //       build         설정 검사를 통과하고 OBJ 해시가 config.json(model.hash)과 같으면 lib/를 만든다(lib.mjs).
-//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 복사한다.
+//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 복사한다
+//                     (전역 ~/.ott/screen/이 있고 약속 번호가 같으면 그것, 아니면 core/screen-default/).
+//       build --preview  같은 조립을 lib/ 대신 plan-preview/에 한다(ott-plan이 레이아웃을 정할 때 연다).
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
@@ -18,7 +20,7 @@ import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } fr
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
 import { screenBrowser, screenStatic } from './screen-review.mjs';
-import { assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems } from './lib.mjs';
+import { PREVIEW_DIR, assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems } from './lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
@@ -61,8 +63,9 @@ function check(dir, { withExtensions = true } = {}) {
   return { findings: [...checkConfig(config, model, exts), ...extra], config, model, exts };
 }
 
-// lib/ 조립. 설정 검사 오류나 OBJ 해시 어긋남이 있으면 lib/를 건드리지 않는다.
-function build(dir) {
+// lib/ 조립(preview면 plan-preview/). 설정 검사 오류나 OBJ 해시 어긋남이 있으면 아무것도 건드리지 않는다.
+function build(dir, preview = false) {
+  const target = preview ? PREVIEW_DIR : 'lib';
   const { findings, config, model } = check(dir);
   const out = [...findings];
   if (!findings.some((f) => f.level === '오류')) {
@@ -73,12 +76,12 @@ function build(dir) {
   if (!out.some((f) => f.level === '오류')) out.push(...ensureScreen(dir), ...screenProblems(dir));
   if (out.some((f) => f.level === '오류')) {
     report(out);
-    console.log('오류 때문에 lib/를 만들지 않았어요.');
+    console.log(`오류 때문에 ${target}/를 만들지 않았어요.`);
     return 1;
   }
-  out.push(...assembleLib(dir, config, model));
+  out.push(...assembleLib(dir, config, model, target));
   const errors = report(out);
-  console.log('lib/를 만들었어요.');
+  console.log(preview ? `미리보기를 만들었어요: ${path.join(dir, target, 'index.html')}` : 'lib/를 만들었어요.');
   return errors;
 }
 
@@ -166,7 +169,7 @@ function specCheck(dir) {
   return errors;
 }
 
-const KNOWN_FLAGS = { spec: ['--check'], check: [], review: [], build: [] };
+const KNOWN_FLAGS = { spec: ['--check'], check: [], review: [], build: ['--preview'] };
 const unknown = [...flags].filter((f) => !(KNOWN_FLAGS[command] ?? []).includes(f));
 
 if (unknown.length && command in KNOWN_FLAGS) {
@@ -181,7 +184,7 @@ if (unknown.length && command in KNOWN_FLAGS) {
 } else if (command === 'review') {
   process.exitCode = (await reviewCmd(path.resolve(dirArg ?? '.'))) ? 1 : 0;
 } else if (command === 'build') {
-  process.exitCode = build(path.resolve(dirArg ?? '.')) ? 1 : 0;
+  process.exitCode = build(path.resolve(dirArg ?? '.'), flags.has('--preview')) ? 1 : 0;
 } else {
   console.error('사용법: node core/ott.mjs check [프로젝트 폴더]');
   console.error('       node core/ott.mjs spec [--check] [프로젝트 폴더]');

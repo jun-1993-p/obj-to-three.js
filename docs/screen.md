@@ -4,7 +4,7 @@
 
 ## 파일과 조립
 
-- `node core/ott.mjs build`는 `screen/`이 없을 때만 기본 레이아웃(`core/screen-default/`)을 `screen/`으로 복사하고 알린다. 있으면 건드리지 않는다. 전역 `~/.ott/screen/`(ADR-0003)은 아직 보지 않는다(skill-build 16).
+- `node core/ott.mjs build`는 `screen/`이 없을 때만 기본 레이아웃을 `screen/`으로 복사하고 알린다. 있으면 건드리지 않는다. 원본은 전역 `~/.ott/screen/`(ADR-0003, `ott-plan`이 사람이 원할 때 저장)이 쓸 수 있으면 그것이고, 아니면 스킬 기본값(`core/screen-default/`)이다. 전역 화면에 `index.html`이나 `<!-- ott:core -->` 자리가 없거나, 화면 스크립트의 `OTT.start({ contract })` 번호를 못 찾거나 고정 코드와 다르면 알리고 스킬 기본값을 쓴다(skill-build 16). `build --preview`는 같은 조립을 `lib/` 대신 `plan-preview/`에 한다(`ott-plan`의 예시 화면).
 - `screen/`의 파일은 `lib/` 바로 아래로 복사된다. `lib/index.html`은 `screen/index.html`에서 `<!-- ott:core -->` 자리를 고정 코드 `<script>`(`three.min.js`, `engine.js`, `viewer.js`, `model.js`, `config.js`, 설정의 확장 파일 순서, `charset="utf-8"`)로 바꾼 것이다.
 - `screen/index.html`이 없거나, 그 자리가 없거나 둘 이상이거나, 화면 파일이 고정 코드가 쓰는 이름(`three.min.js`, `engine.js`, `viewer.js`, `model.js`, `config.js`, `ott-build.json`, `ext`)을 쓰면 `[오류]`이고 `lib/`를 만들지 않는다.
 - 화면 스크립트는 `<!-- ott:core -->` 뒤에 둔다. 그때 문서의 요소와 확장이 이미 읽혀 있으므로 `OTT.start`를 바로 부른다.

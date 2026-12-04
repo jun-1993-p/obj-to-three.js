@@ -14,6 +14,17 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const fixtures = path.join(root, 'tests', 'fixtures');
 export const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
 export const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
+// 전역 기본값 폴더(~/.ott, ADR-0003)는 시험마다 빈 임시 폴더로 바꾼다: 개발자의 홈 폴더를 읽거나 쓰지 않게.
+// 전역 파일이 필요한 시험은 ottHome(files)로 만든 폴더를 env.OTT_HOME으로 넘긴다.
+process.env.OTT_HOME = tmp('ott-home-');
+export function ottHome(files = {}) {
+  const home = tmp('ott-home-');
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true });
+    fs.writeFileSync(path.join(home, rel), text);
+  }
+  return home;
+}
 
 // fixture + core/ 복사, edit({ cfg, obj, files }) 적용, 그 뒤의 OBJ로 model.hash를 적는다(hash: false면 안 적는다)
 export function project(fixture, edit, { hash = true } = {}) {
@@ -36,8 +47,8 @@ export function project(fixture, edit, { hash = true } = {}) {
 }
 
 // 프로젝트 안의 core/ott.mjs로 돌린다(사용자가 하는 그대로)
-export const ott = (cmd, dir) => {
-  const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), cmd, dir], { encoding: 'utf8' });
+export const ott = (cmd, dir, env = {}) => {
+  const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), cmd, dir], { encoding: 'utf8', env: { ...process.env, ...env } });
   const lines = r.stdout.split('\n').filter(Boolean);
   return { status: r.status, lines, out: r.stdout + r.stderr };
 };

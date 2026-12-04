@@ -22,6 +22,9 @@
   },
   "follows": { "rail": { "label": "가로대 길이", "measure": { "axis": "x", "from": -39, "to": 39 } } },
   "rules": [{ "kind": "inside", "part": "...", "of": "...", "axis": "x" }],
+  "cases": { "twist-leg": "use" },
+  "layout": { "from": "skill", "changes": ["슬라이더 패널을 왼쪽에 둔다."] },
+  "screen": { "partList": false, "submit": true },
   "marks": {
     "/model/unit": { "open": "높이 85가 cm면 의자 높이로 맞아요.", "options": ["cm", "mm"] },
     "/parts/본체3/role": { "open": "네 귀퉁이 기둥이라 다리로 봤어요.", "options": ["다리", "기둥"], "group": "legs" },
@@ -34,4 +37,6 @@
 - `bands.<id>`: `axis`, `range`(시작 ≤ 끝, 폭 0은 면이 없는 빈 곳에만), `grow`(같은 이름은 같은 양), `moves`(`after`·`both`·`before`: 늘어날 때 밀려나는 쪽), `label`(한계 원인으로 보일 이름).
 - `sliders.<id>`: `label`, `measure`(잰 치수), `adjust`(조절할 늘이는 양, 슬라이더마다 다름), 선택 `also`(연동), `min`·`max`(바깥 범위), `step`, `thickness`(두께: `min`을 생략하면 원본이 하한).
 - `follows.<id>`: 따라 바뀌는 치수. 슬라이더가 아니고 화면에 보이기만 한다.
+- `cases.<사례 이름>`: `use`(그대로 쓰기)·`refer`(참고만)·`skip`(안 쓰기). `case` 명령만 쓰고, `marks`의 `/cases/<이름>`에 사람이 정한 값으로 남는다.
+- `layout`: `from`(출발점: `skill` 스킬 기본값, `global` 전역 `~/.ott/screen/`), `changes`(출발점에서 바꾼 점, 그대로면 `[]`). 기본값을 그대로 둬도 적고 미정으로 표시하지 않는다. `screen`: `partList`(파츠 목록, 기본 `false`), `submit`(보내기 버튼, 기본 `true`). 둘 다 `layout` 명령만 쓴다(`merge`는 추측에 있어도 쓰지 않는다).
 - `marks.<JSON 경로>`: `open`(미정 이유) 또는 `user`(사람이 정함: `{ "q", "a" }`) 중 하나. 미정에는 선택 `options`(후보, 카드에 3개까지. 값 그대로이거나, 목록·객체 값이면 `{ "label", "value" }`), `group`(한 카드로 묶음), `q`(카드 질문, 없으면 경로로 만듦)를 붙인다. 진행 상태에는 쓰지 않는다.

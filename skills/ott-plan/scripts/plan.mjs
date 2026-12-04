@@ -5,6 +5,11 @@
 //                            item과 model.obj·model.hash(ott-setup 몫)는 건드리지 않는다. 끝에 check를 돌린다.
 //       answer <답.json>     카드 답을 반영한다: 답한 경로만 marks에서 open → user({ q, a }). 끝에 check를 돌린다.
 //       cards                미정 카드 페이지(plan-cards.html)를 굽는다. 미정이 없으면 만들지 않는다.
+//       preview              레이아웃 예시 화면을 굽는다: screen/이 없으면 기본 레이아웃(전역 → 스킬 기본값)을 복사하고
+//                            plan-preview/에 조립한다(core/ott.mjs build --preview). lib/는 건드리지 않는다.
+//       layout <레이아웃.json>  { layout, screen? }만 config.json에 쓴다(파츠·슬라이더는 그대로). 끝에 check를 돌린다.
+//       case <사례.json>     사례 선택을 cases와 marks(user)에 쓴다. 끝에 check를 돌린다.
+//       save-screen          프로젝트 screen/을 전역 ~/.ott/screen/으로 통째로 저장한다(사람이 저장하겠다고 할 때만).
 // 고정 코드는 프로젝트의 core/(ott-setup이 설치)를 불러 쓴다. 이 스크립트는 core/를 복사해 두지 않는다.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -22,6 +27,9 @@ const marksOf = (config) => (isObj(config.marks) ? config.marks : {});
 const UNIT = '/model/unit';
 // ott-setup의 몫: 계획이 쓰지 않는다
 const SETUP_PATHS = ['/item', '/model/obj', '/model/hash'];
+// 레이아웃과 사례 선택: merge(파츠·슬라이더 추측)가 쓰지 않고 layout·case 명령만 쓴다
+const LAYOUT_KEYS = ['layout', 'screen'];
+const OWN_KEYS = [...LAYOUT_KEYS, 'cases'];
 const under = (p, roots) => roots.some((t) => p === t || p.startsWith(t + '/'));
 const round = (x) => Math.round(x * 1000) / 1000;
 
@@ -34,7 +42,10 @@ async function loadCore() {
   const at = (f) => path.join(dir, 'core', f);
   if (!fs.existsSync(at('ott.mjs'))) fail('core/가 없어요. ott-setup을 먼저 부르세요. 아무것도 하지 않았어요.');
   const imp = (f) => import(pathToFileURL(at(f)).href);
-  return { ...(await imp('obj.mjs')), ...(await imp('spec.mjs')), ...(await imp('analyze.mjs')) };
+  return {
+    ...(await imp('obj.mjs')), ...(await imp('spec.mjs')), ...(await imp('analyze.mjs')),
+    ...(await imp('home.mjs')), ...(await imp('lib.mjs')), EXTENSION_CONTRACT: (await imp('engine.mjs')).EXTENSION_CONTRACT, CASE_CHOICES: (await imp('config-check.mjs')).CASE_CHOICES,
+  };
 }
 
 function readConfig() {
@@ -70,6 +81,7 @@ async function facts() {
   const mismatch = fs.existsSync(specPath)
     ? core.readWorkList(fs.readFileSync(specPath, 'utf8')).filter((it) => it.status?.kind === '어긋남').map((it) => ({ n: it.n, text: it.text, reason: it.status.reason }))
     : [];
+  const home = core.globalScreen(path.join(dir, 'core'));
   const out = {
     unit: config.model?.unit ?? null,
     instruction: config.instruction ?? null,
@@ -80,9 +92,75 @@ async function facts() {
     curves: core.curveFeatures(config, model),
     marks: { user: pick('user'), open: pick('open') },
     specMismatch: mismatch,
+    // 레이아웃: first면 처음 실행(예시 화면을 보이고 묻는다). screen은 프로젝트 screen/이 있는지, global은 전역 화면.
+    layout: {
+      first: config.layout === undefined,
+      current: config.layout ?? null,
+      screen: fs.existsSync(path.join(dir, 'screen')),
+      global: home && { usable: !home.problem, problem: home.problem },
+    },
+    cases: { ...readCases(core), chosen: isObj(config.cases) ? config.cases : {} },
   };
   console.log(JSON.stringify(out, null, 2));
   return 0;
+}
+
+// ---- 전역 사례(~/.ott/cases/, 형식은 저장소 docs/cases.md) ----
+const CASE_KEYS = ['symptom', 'features', 'solution', 'caveats', 'contract'];
+const caseName = (n) => /^[^./\\][^/\\]*$/.test(n);
+const casesDir = (core) => path.join(core.ottHome(), 'cases');
+
+// case.md 앞머리(--- 사이의 키: 값)
+function caseHead(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!m) return null;
+  const head = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^(\w+):\s*(.*)$/.exec(line);
+    if (kv && CASE_KEYS.includes(kv[1])) head[kv[1]] = kv[2].trim();
+  }
+  return head;
+}
+
+// 색인의 사례 목록: [{ name, line, symptom, features, solution, caveats, contract, usable, why? }]과 건너뛴 이유.
+// 전역 폴더나 색인이 없거나 깨졌으면 빈 목록이다(빈 기본값으로 진행한다).
+function readCases(core) {
+  const list = [];
+  const notes = [];
+  let index;
+  try {
+    index = fs.readFileSync(path.join(casesDir(core), 'INDEX.md'), 'utf8');
+  } catch {
+    return { list, notes };
+  }
+  for (const raw of index.split(/\r?\n/)) {
+    const m = /^- ([^:]+):\s*(.*)$/.exec(raw.trim());
+    if (!m) continue;
+    const name = m[1].trim();
+    if (!caseName(name)) {
+      notes.push(`색인의 '${name}'은 폴더 이름으로 쓸 수 없어 건너뛰었어요.`);
+      continue;
+    }
+    let head;
+    try {
+      head = caseHead(fs.readFileSync(path.join(casesDir(core), name, 'case.md'), 'utf8'));
+    } catch {
+      head = null;
+    }
+    if (!head) {
+      notes.push(`사례 '${name}'의 case.md가 없거나 앞머리(---)가 없어 건너뛰었어요.`);
+      continue;
+    }
+    const contract = /^\d+$/.test(head.contract ?? '') ? Number(head.contract) : null;
+    const usable = contract === core.EXTENSION_CONTRACT;
+    list.push({
+      name, line: m[2].trim(),
+      symptom: head.symptom ?? '', features: (head.features ?? '').split(',').map((t) => t.trim()).filter(Boolean),
+      solution: head.solution ?? '', caveats: head.caveats ?? '', contract, usable,
+      ...(usable ? {} : { why: `확장 변형 약속 ${contract ?? '(없음)'}으로 만든 사례인데 고정 코드는 약속 ${core.EXTENSION_CONTRACT}이에요.` }),
+    });
+  }
+  return { list, notes };
 }
 
 // ---- JSON 포인터 ----
@@ -133,9 +211,9 @@ function writeConfig(config) {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2) + '\n');
 }
 
-// 프로젝트의 check를 돌려 출력을 그대로 보여 준다. 오류가 있으면 1.
-function runCheck() {
-  const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), 'check', dir], { encoding: 'utf8' });
+// 프로젝트의 core/ott.mjs 명령을 돌려 출력을 그대로 보여 준다. 오류가 있으면 1.
+function runOtt(...cmd) {
+  const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), cmd[0], dir, ...cmd.slice(1)], { encoding: 'utf8' });
   process.stdout.write(r.stdout + r.stderr);
   return r.status === 0 ? 0 : 1;
 }
@@ -149,6 +227,91 @@ function readJsonArg(rel, what) {
   }
 }
 
+const runCheck = () => runOtt('check');
+
+// 레이아웃 예시 화면(미리보기). 설정 검사·화면 파일 오류가 있으면 굽지 않는다.
+async function preview() {
+  await loadCore(); // core/가 없으면 안내하고 멈춘다
+  return runOtt('build', '--preview');
+}
+
+// 레이아웃 기록: { layout, screen? }만 쓰고 나머지는 그대로 둔다(화면만 바꾸는 호출에서 파츠·슬라이더가 바뀌지 않게).
+// 레이아웃은 기본값을 그대로 둬도 사람의 레이아웃이라 미정으로 표시하지 않는다. layout·screen 모양이 틀리면 되돌린다.
+async function layout() {
+  const file = readJsonArg(args[1], '레이아웃');
+  const extra = isObj(file) ? Object.keys(file).filter((k) => !LAYOUT_KEYS.includes(k)) : [];
+  if (!isObj(file) || file.layout === undefined || extra.length) {
+    fail(`레이아웃 파일은 { "layout": { "from", "changes" }, "screen"? } 모양이어야 해요${extra.length ? `(${extra.join(', ')}는 쓸 수 없어요: 파츠·슬라이더는 merge로)` : ''}. 아무것도 하지 않았어요.`);
+  }
+  const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
+  const config = readConfig();
+  for (const k of LAYOUT_KEYS) if (k in file) config[k] = structuredClone(file[k]);
+  writeConfig(config);
+  const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), 'check', dir], { encoding: 'utf8' });
+  process.stdout.write(r.stdout + r.stderr);
+  if (/^\[오류\] \/(layout|screen)\b/m.test(r.stdout)) {
+    fs.writeFileSync(path.join(dir, 'config.json'), before);
+    console.log('레이아웃 모양이 틀려서 config.json을 되돌렸어요. 위 오류대로 고쳐 다시 쓰세요.');
+    return 1;
+  }
+  console.log('레이아웃을 config.json에 썼어요.');
+  return r.status === 0 ? 0 : 1;
+}
+
+// 사례 선택: { choices: [{ name, choice: use|refer|skip, q, a }] } → cases[name] = choice, marks[/cases/name] = { user: { q, a } }.
+// 전역 색인에 있는 사례만 고를 수 있고, 약속 번호가 다른 사례는 그대로 쓸 수 없다. 하나라도 틀리면 아무것도 쓰지 않는다.
+async function caseCmd() {
+  const core = await loadCore();
+  const file = readJsonArg(args[1], '사례 선택');
+  const list = isObj(file) && Array.isArray(file.choices) ? file.choices : null;
+  if (!list) fail('사례 선택은 { "choices": [{ "name", "choice", "q", "a" }] } 모양이어야 해요. 아무것도 하지 않았어요.');
+  const known = new Map(readCases(core).list.map((c) => [c.name, c]));
+  const problems = [];
+  for (const [i, x] of list.entries()) {
+    const at = isObj(x) && typeof x.name === 'string' ? `/cases/${x.name.replace(/~/g, '~0').replace(/\//g, '~1')}` : '/cases';
+    if (!isObj(x) || !known.has(x.name)) problems.push(`${at}: ${i + 1}번째 선택의 사례가 전역 사례 색인(${path.join(casesDir(core), 'INDEX.md')})에 없는 사례예요. facts의 cases.list에서 고르세요.`);
+    else if (!core.CASE_CHOICES.includes(x.choice)) problems.push(`${at}: 선택 '${x.choice}'를 몰라요. use(그대로 쓰기), refer(참고만), skip(안 쓰기) 중 하나를 쓰세요.`);
+    else if (x.choice === 'use' && !known.get(x.name).usable) problems.push(`${at}: ${known.get(x.name).why} 그대로 쓸 수 없으니 refer나 skip을 고르세요.`);
+    else if (typeof x.q !== 'string' || typeof x.a !== 'string') problems.push(`${at}: q(물은 문장)와 a(사람의 답 원문)를 글로 적으세요.`);
+  }
+  if (problems.length) {
+    for (const m of problems) console.log(`[오류] ${m}`);
+    console.log('사례 선택이 틀려서 config.json을 고치지 않았어요.');
+    return 1;
+  }
+  const config = readConfig();
+  config.cases = isObj(config.cases) ? config.cases : {};
+  config.marks = marksOf(config);
+  for (const x of list) {
+    config.cases[x.name] = x.choice;
+    config.marks[`/cases/${x.name.replace(/~/g, '~0')}`] = { user: { q: x.q, a: x.a } };
+  }
+  writeConfig(config);
+  console.log(`사례 선택 ${list.length}개를 config.json에 썼어요.`);
+  return runCheck();
+}
+
+// 프로젝트 screen/을 전역 기본 레이아웃(~/.ott/screen/)으로 저장한다. 옛 전역 화면은 통째로 바뀐다.
+// 다른 프로젝트에서 쓸 수 없는 화면(index.html·ott:core 자리·약속 번호)은 저장하지 않는다.
+async function saveScreen() {
+  const core = await loadCore();
+  const screen = path.join(dir, 'screen');
+  if (!fs.existsSync(screen)) fail('screen/이 없어요. preview로 레이아웃을 먼저 정하세요. 아무것도 하지 않았어요.');
+  let problem;
+  try {
+    problem = core.screenUnusable(screen, core.coreContract(path.join(dir, 'core')));
+  } catch (e) {
+    fail(`${e.message} 아무것도 하지 않았어요.`);
+  }
+  if (problem) fail(`screen/을 다른 프로젝트에서 쓸 수 없어 저장하지 않았어요: ${problem}.`);
+  const target = path.join(core.ottHome(), 'screen');
+  fs.rmSync(target, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(screen, target, { recursive: true });
+  console.log(`screen/을 전역 기본 레이아웃(${target})으로 저장했어요. 다음 프로젝트부터 이것으로 시작해요(이미 있는 프로젝트는 그대로예요).`);
+  return 0;
+}
+
 // 사람이 정한 경로: marks에서 user인 것
 const userPaths = (config) => Object.entries(marksOf(config)).filter(([, m]) => isObj(m) && m.user !== undefined).map(([p]) => p);
 
@@ -159,8 +322,13 @@ const userPaths = (config) => Object.entries(marksOf(config)).filter(([, m]) => 
 function mergeGuess(old, guess) {
   const out = structuredClone(old);
   const touched = [];
+  const skipped = [];
   for (const [k, v] of Object.entries(guess)) {
     if (k === 'item' || k === 'marks') continue;
+    if (OWN_KEYS.includes(k)) {
+      skipped.push(k);
+      continue;
+    }
     if (k !== 'model') {
       out[k] = structuredClone(v);
       touched.push(`/${k}`);
@@ -180,6 +348,7 @@ function mergeGuess(old, guess) {
   for (const [p, m] of Object.entries(marksOf(old))) if (!under(p, touched) && !stale.includes(p)) marks[p] = m;
   const ignored = [];
   for (const [p, m] of Object.entries(marksOf(guess))) {
+    if (under(p, OWN_KEYS.map((k) => '/' + k))) continue;
     if (isObj(m) && m.user !== undefined) ignored.push(p);
     else marks[p] = structuredClone(m);
   }
@@ -190,17 +359,18 @@ function mergeGuess(old, guess) {
   }
   if (Object.keys(marks).length) out.marks = marks;
   else delete out.marks;
-  return { config: out, kept, stale, ignored };
+  return { config: out, kept, stale, ignored, skipped };
 }
 
 async function merge() {
   const old = readConfig();
   const guess = readJsonArg(args[1], '추측');
   if (!isObj(guess)) fail('추측은 config.json과 같은 모양의 { } 객체여야 해요. 아무것도 하지 않았어요.');
-  const { config, kept, stale, ignored } = mergeGuess(old, guess);
+  const { config, kept, stale, ignored, skipped } = mergeGuess(old, guess);
   writeConfig(config);
   console.log(`config.json을 썼어요. 사람이 정한 값 ${kept.length}개를 지켰어요${kept.length ? `: ${kept.join(', ')}` : ''}.`);
   if (stale.length) console.log(`가리키는 값이 없는 사람 표시를 버렸어요: ${stale.join(', ')}`);
+  if (skipped.length) console.log(`추측의 ${skipped.join(', ')}는 쓰지 않았어요. 레이아웃은 layout, 사례 선택은 case 명령으로 쓰세요.`);
   if (ignored.length) console.log(`추측의 user 표시는 쓰지 않았어요: ${ignored.join(', ')}. 사람이 답한 것은 answer로 반영하세요.`);
   return runCheck();
 }
@@ -374,12 +544,16 @@ async function cards() {
   return 0;
 }
 
-const COMMANDS = { facts, merge, answer, cards };
+const COMMANDS = { facts, merge, answer, cards, preview, layout, case: caseCmd, 'save-screen': saveScreen };
 if (!(command in COMMANDS)) {
   console.error('사용법: node plan.mjs facts [프로젝트 폴더]');
   console.error('       node plan.mjs merge <프로젝트 폴더> <추측.json>');
   console.error('       node plan.mjs answer <프로젝트 폴더> <답.json>');
   console.error('       node plan.mjs cards [프로젝트 폴더]');
+  console.error('       node plan.mjs preview [프로젝트 폴더]');
+  console.error('       node plan.mjs layout <프로젝트 폴더> <레이아웃.json>');
+  console.error('       node plan.mjs case <프로젝트 폴더> <사례.json>');
+  console.error('       node plan.mjs save-screen [프로젝트 폴더]');
   process.exitCode = 2;
 } else {
   process.exitCode = await COMMANDS[command]();

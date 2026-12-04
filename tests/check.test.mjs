@@ -494,3 +494,29 @@ test('확인할 동작(behaviors)은 문장 목록이어야 하고, 아니면 �
   assert.ok(r.lines.some((l) => l.startsWith('[오류] /behaviors/1: ')), r.out);
   assert.ok(r.lines.some((l) => l.startsWith('[오류] /behaviors/2: ')), r.out);
 });
+
+test('레이아웃(layout)은 출발점(skill|global)과 바꾼 점 문장 목록이고, 아니면 경로가 적힌 [오류]', () => {
+  let r = check(project('table', ({ cfg }) => { cfg.layout = { from: 'skill', changes: [] }; }));
+  assert.equal(r.status, 0, r.out);
+  r = check(project('table', ({ cfg }) => { cfg.layout = { from: 'global', changes: ['슬라이더 패널을 왼쪽에 둔다.'] }; }));
+  assert.equal(r.status, 0, r.out);
+  r = check(project('table', ({ cfg }) => { cfg.layout = '기본'; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /layout: ')), r.out);
+  r = check(project('table', ({ cfg }) => { cfg.layout = { from: 'mine', changes: ['좋아요.', ''] }; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /layout/from: ')), r.out);
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /layout/changes/1: ')), r.out);
+  r = check(project('table', ({ cfg }) => { cfg.layout = { from: 'skill' }; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /layout/changes: ')), r.out);
+});
+
+test('사례 선택(cases)은 사례 이름 → use|refer|skip이고, 아니면 경로가 적힌 [오류]', () => {
+  let r = check(project('table', ({ cfg }) => {
+    cfg.cases = { 'twist-leg': 'use', 'bent-rail': 'skip' };
+    cfg.marks = { '/cases/twist-leg': { user: { q: '그대로 쓸까요?', a: '네' } } };
+  }));
+  assert.equal(r.status, 0, r.out);
+  r = check(project('table', ({ cfg }) => { cfg.cases = ['twist-leg']; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /cases: ')), r.out);
+  r = check(project('table', ({ cfg }) => { cfg.cases = { 'twist-leg': '그대로' }; }));
+  assert.ok(r.lines.some((l) => l.startsWith('[오류] /cases/twist-leg: ')), r.out);
+});

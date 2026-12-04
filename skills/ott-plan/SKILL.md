@@ -1,12 +1,14 @@
 ---
 name: ott-plan
-description: OBJ 조절기의 계획 단계. 파츠 이름·묶음·형상 유지와 슬라이더를 추측해 config.json에 쓰고, 확신하지 못하는 것만 카드로 묻는다. 사용자가 ott-plan을 부를 때만 쓴다(스스로 고르지 않는다).
+description: OBJ 조절기의 계획 단계. 파츠 이름·묶음·형상 유지와 슬라이더를 추측해 config.json에 쓰고 확신하지 못하는 것만 카드로 묻는다. 이전 사례를 쓸지 묻고, 레이아웃(화면)을 예시 화면으로 정한다. 화면만 바꾸려고 다시 불러도 된다. 사용자가 ott-plan을 부를 때만 쓴다(스스로 고르지 않는다).
 disable-model-invocation: true
 ---
 
 # ott-plan
 
-`ott-setup`을 마친 프로젝트(지금 작업 폴더)에서 파츠를 구분하고 슬라이더를 구성해 `config.json`에 쓴다. 너는 추측하고 묻고, 결정적인 일(사실 뽑기, 합치기, 답 반영, 카드 굽기)은 이 파일 옆의 `scripts/plan.mjs`가 한다. 아래 `<스킬>`은 이 `SKILL.md`가 있는 폴더다.
+`ott-setup`을 마친 프로젝트(지금 작업 폴더)에서 파츠를 구분하고 슬라이더를 구성해 `config.json`에 쓰고, 사례 선택과 레이아웃을 정한다. 너는 추측하고 묻고, 결정적인 일(사실 뽑기, 합치기, 답 반영, 카드·예시 화면 굽기, 전역 저장)은 이 파일 옆의 `scripts/plan.mjs`가 한다. 아래 `<스킬>`은 이 `SKILL.md`가 있는 폴더다.
+
+**화면만 바꾸는 호출**: 사람이 화면(레이아웃)만 바꾸고 싶다고 하면 1절의 `facts`만 돌린 뒤 7절(레이아웃)과 끝으로 간다. 2~6절은 건너뛰고 `merge`·`answer`·`case`를 부르지 않는다. 파츠·슬라이더를 다시 추측하지 않는다.
 
 추측의 규칙은 [references/guide.md](references/guide.md), `config.json`에 쓰는 항목의 모양은 [references/config.md](references/config.md)에 있다. 시작하기 전에 둘 다 읽는다. 푸는 방법(구간을 어디에 둘지, 이름을 어떻게 지을지)은 네 판단이고, 받는 약속은 `node core/ott.mjs check` 통과 하나다.
 
@@ -16,7 +18,7 @@ disable-model-invocation: true
 node <스킬>/scripts/plan.mjs facts .
 ```
 
-`core/`나 `config.json`이 없다고 나오면 그 문장을 전하고 멈춘다(`ott-setup`부터). 출력 JSON은 파츠의 원래 이름·상자·크기, 전체 상자, 단위, 지시 원문, `marks`(사람이 정한 경로 `user`, 미정 `open`), `spec.md`의 어긋남, OBJ 알림, 곡면 특징 후보다.
+`core/`나 `config.json`이 없다고 나오면 그 문장을 전하고 멈춘다(`ott-setup`부터). 출력 JSON은 파츠의 원래 이름·상자·크기, 전체 상자, 단위, 지시 원문, `marks`(사람이 정한 경로 `user`, 미정 `open`), `spec.md`의 어긋남, OBJ 알림, 곡면 특징 후보, `layout`(`first`: 처음 실행인지, `current`: 기록된 레이아웃, `screen`: `screen/`이 있는지, `global`: 전역 화면을 쓸 수 있는지), `cases`(`list`: 전역 사례 색인, `notes`: 건너뛴 사례, `chosen`: 이미 고른 것)다. 전역 폴더(`~/.ott/`)가 없거나 깨졌으면 빈 값이고 그대로 진행한다.
 
 - **어긋남부터**: `specMismatch`가 있으면 다른 일보다 먼저 그 항목을 하나씩 보여 주고 어떻게 고칠지 묻는다. 뒤 단계(`ott-build`·`ott-review`)가 `spec.md`와 결과가 맞지 않는다고 남긴 것이다.
 - **예외적인 OBJ**: `warnings`, `unnamedGroup`, `candidate: true`(그룹이 없어 뽑은 `조각 N`)는 guide의 "예외적인 OBJ"대로 다룬다.
@@ -39,7 +41,7 @@ node <스킬>/scripts/plan.mjs merge . plan-guess.json
 ```
 
 - 사람이 정한 경로(`marks`의 `user`)는 스크립트가 옛 값으로 되돌린다. 추측이 달라도 그대로다. 그러니 다시 실행할 때도 처음처럼 전부 추측하면 된다.
-- `item`과 `model.obj`·`model.hash`는 `ott-setup`의 몫이라 건드리지 않는다. 추측에 없는 항목(레이아웃 등)도 그대로다.
+- `item`과 `model.obj`·`model.hash`는 `ott-setup`의 몫이라 건드리지 않는다. 추측에 없는 항목도 그대로다. `layout`·`screen`·`cases`는 추측에 있어도 쓰지 않는다(6·7절의 명령이 쓴다).
 - 마지막에 `check` 출력이 나온다. `[오류]`가 0개가 될 때까지 추측을 고쳐 다시 `merge`한다. `[알림]`은 막지 않지만 읽고 필요하면 묻는다.
 
 ## 4. 보여 주기
@@ -65,10 +67,56 @@ node <스킬>/scripts/plan.mjs answer . plan-answers.json
 - 값이 아직 없는 항목(단위 미정)에 "그대로 둬"는 미정으로 남는다.
 - 사람이 카드 대신 채팅으로 답하면 같은 모양(`{ "answers": [{ "path", "q", "a", "value"? }] }`)의 파일을 네가 쓴다. `q`는 네가 물은 문장, `a`는 사람의 말 그대로다. "그대로 둬"는 `value` 없이 쓴다. `base`는 적지 않는다(카드 페이지만 적는다). 답이 다른 값에 영향을 주면(예: 단위가 바뀌어 범위가 안 맞음) 새 추측으로 `merge`를 다시 한다.
 - `check`에 `[오류]`가 남으면 3절로 돌아간다.
-- 사람이 "알아서 해"라고 하면 미정을 남긴 채 끝낸다. 강제하지 않는다.
+- 사람이 "알아서 해"라고 하면 미정을 남긴 채 6절로 넘어간다. 강제하지 않는다.
+
+## 6. 사례
+
+`cases.list`가 비었으면 이 절을 건너뛴다. `cases.chosen`에 이미 있는 사례는 다시 묻지 않는다.
+
+- 이 OBJ와 지시에 맞는 사례를 1~3개 고른다(증상·형상 특징 태그를 보고 네가 판단한다). 맞는 것이 없으면 묻지 않고 넘어간다.
+- 고른 사례마다 한 줄씩 보인다: 이름, 증상, 해결 방법, 한계와 주의. 그리고 "그대로 쓸까요?"라고 묻는다. 기본은 **그대로 쓰기**이고 "참고만"·"안 쓰기"로 바꿀 수 있다고 함께 말한다.
+- `usable: false`인 사례는 `why`를 전하고 "참고만"·"안 쓰기"만 고르게 한다.
+- 답을 `plan-case.json`에 쓰고 반영한다. `choice`는 `use`(그대로 쓰기)·`refer`(참고만)·`skip`(안 쓰기), `q`는 네가 물은 문장, `a`는 사람의 말 그대로다. 사람이 따로 고르지 않고 넘어가면 기본인 `use`로 적고 `a`에 그 말을 그대로 둔다.
+
+```
+node <스킬>/scripts/plan.mjs case . plan-case.json
+```
+
+`{ "choices": [{ "name", "choice", "q", "a" }] }` 모양이다. 결과는 `config.json`의 `cases`와 `marks`(`/cases/<이름>`, 사람이 정함)에 남고 `ott-build`는 다시 묻지 않는다. 전역 `~/.ott/cases/`를 프로젝트나 저장소에 복사하지 않는다(상품 정보가 남아 있다).
+
+## 7. 레이아웃
+
+`layout.first`가 `true`(처음 실행)면 미정이 없어도 묻는다. 아니면 사람이 화면을 바꾸자고 할 때만 다룬다.
+
+```
+node <스킬>/scripts/plan.mjs preview .
+```
+
+`screen/`이 없으면 기본 레이아웃을 복사한다: 전역 `~/.ott/screen/`을 쓸 수 있으면 그것(`from: "global"`), 아니면 스킬 기본값(`from: "skill"`). 전역 화면의 약속 번호가 다르거나 깨졌으면 `[알림]`이 나오니 그 문장을 전한다. 그다음 `plan-preview/index.html`(지금 설정으로 조립한 조절기)이 생긴다. `[오류]`가 나오면 그 안내대로 고친다(설정 오류면 3절, 화면 파일이면 아래).
+
+1. 예시 화면을 브라우저로 열라고 안내하고(더블클릭, 서버 없음) "이 화면 그대로 쓸까요, 바꿀까요?"라고 묻는다.
+2. **바꾸겠다면** 무엇을 바꿀지 인터뷰한다. 배치·모양·화면 동작은 무엇이든 된다(정해진 선택지가 없다). 그때 [references/screen.md](references/screen.md)(화면 파일과 고정 코드의 연결 약속)를 읽고 프로젝트 `screen/`만 고친다. `core/`는 고치지 않는다. `preview`를 다시 돌려 보여 주고, 사람이 확정할 때까지 반복한다.
+3. **그대로 두거나 "알아서 해"면** 지금 화면이 사람의 레이아웃이다. 미정으로 표시하지 않는다.
+4. 결정을 `plan-layout.json`에 쓰고 반영한다:
+
+```
+node <스킬>/scripts/plan.mjs layout . plan-layout.json
+```
+
+`{ "layout": { "from", "changes" }, "screen"? }` 모양이다. `from`은 출발점(처음 `preview`가 복사한 곳, 이미 기록돼 있으면 그대로), `changes`는 출발점에서 바꾼 점을 확인할 수 있는 문장 목록이다(그대로면 `[]`. 다시 고칠 때는 지금까지 바꾼 점 전부를 적는다). 파츠 목록·보내기 버튼을 정했으면 `screen`(`partList`, `submit`)도 담는다. 이 명령은 `layout`·`screen` 말고는 아무것도 바꾸지 않는다.
+
+이미 `spec.md`가 있는데 화면을 바꿨으면, 끝 보고에서 `ott-spec` → `ott-build`로 반영하라고 안내한다.
 
 ## 끝
 
-`plan-guess.json`·`plan-answers.json`·`plan-cards.html`을 지운다. 보고: 파츠와 슬라이더 요약, 지시에 없던 후보 제안, `check` 결과, 남은 미정. 미정이 남았으면 "남은 미정은 `ott-attr-edit`에서 한눈에 보고 고칠 수 있어요. 그대로 다음 단계로 가면 추측대로 진행하는 데 동의한 거예요."라고 안내한다.
+이번 호출에서 레이아웃을 바꿨거나(`changes`가 바뀜) 기록된 `changes`가 있는데 전역에 저장한 적이 있는지 모르면 "이 레이아웃을 다음 프로젝트에서도 기본으로 쓸까요?"라고 묻는다. 바꾼 점이 없으면 묻지 않는다. 기본은 **저장 안 함**이다. 저장하겠다고 하면:
+
+```
+node <스킬>/scripts/plan.mjs save-screen .
+```
+
+전역 `~/.ott/screen/`이 통째로 바뀐다(이미 있는 다른 프로젝트는 그대로다).
+
+`plan-guess.json`·`plan-answers.json`·`plan-cards.html`·`plan-case.json`·`plan-layout.json`·`plan-preview/`를 지운다. 보고: 파츠와 슬라이더 요약, 지시에 없던 후보 제안, 고른 사례, 레이아웃(출발점과 바꾼 점), `check` 결과, 남은 미정. 미정이 남았으면 "남은 미정은 `ott-attr-edit`에서 한눈에 보고 고칠 수 있어요. 그대로 다음 단계로 가면 추측대로 진행하는 데 동의한 거예요."라고 안내한다.
 
 다음 단계: 사람 호출 — `ott-spec`(같은 대화에서).

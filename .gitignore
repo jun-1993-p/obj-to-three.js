@@ -1,4 +1,4 @@
-examples/
-references/
+/examples/
+/references/
 .claude/worktrees/
 node_modules/

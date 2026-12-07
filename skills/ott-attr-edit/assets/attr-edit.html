@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수정 페이지</title>
+<!-- ott-attr-edit이 굽는 수정 페이지(B안: 위 3D, 아래 서랍). config.json·모델·three.js가 이 파일 하나에 들어 있어
+     서버·인터넷 없이 더블클릭으로 열린다. 바꾼 것만 "결과 복사"로 채팅에 붙여 넣는다. -->
+<style>
+  :root { --open: #d9822b; --user: #2f8f4e; --line: #d4d7dd; --ink: #1f2329; --sub: #5d6470; --hot: #2b5fb4; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: var(--ink); background: #f6f7f9; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: #fff; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 16px; }
+  header p { margin: 0; color: var(--sub); font-size: 12px; flex: 1; }
+  button { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: #8a93a3; }
+  #copy { background: var(--hot); color: #fff; border-color: var(--hot); }
+  input, textarea, select { font: inherit; font-size: 13px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
+  input[type="number"] { width: 6.5em; }
+  #view { position: relative; flex: 1 1 55%; min-height: 240px; background: #f3f2ef; }
+  #view canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #labels .dim { position: absolute; transform: translate(-50%, -120%); background: rgba(255,255,255,.92); color: var(--hot); font-size: 12px; padding: 0 5px; border-radius: 4px; white-space: nowrap; }
+  #legend { position: absolute; left: 10px; bottom: 8px; margin: 0; color: var(--sub); font-size: 12px; background: rgba(255,255,255,.85); padding: 1px 6px; border-radius: 4px; }
+  #legend:empty { display: none; }
+  #nogl { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sub); }
+  #drawer { flex: 1 1 45%; overflow: auto; background: #fff; border-top: 1px solid var(--line); padding: 8px 14px 60px; }
+  h2 { margin: 6px 0; font-size: 14px; }
+  h3 { margin: 14px 0 4px; font-size: 13px; color: var(--sub); }
+  .open-n { color: var(--open); }
+  .card { border: 1px solid var(--line); border-left: 4px solid var(--open); border-radius: 8px; padding: 8px 10px; margin: 6px 0; cursor: pointer; }
+  .card.done { border-left-color: var(--user); }
+  .card.sel, .row.sel { outline: 2px solid var(--hot); }
+  .card h4 { margin: 0 0 2px; font-size: 14px; }
+  .card .why, .card .now, .hint { margin: 0 0 4px; color: var(--sub); font-size: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .card button.opt { border-color: var(--open); }
+  .state { font-size: 12px; font-weight: 600; }
+  .open .state, .row.open .state { color: var(--open); }
+  .done .state, .row.user .state { color: var(--user); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px; }
+  .row:hover { background: #f2f5fb; }
+  .row.open b { color: var(--open); }
+  .row.user b { color: var(--user); }
+  .row .name { color: var(--sub); font-size: 12px; }
+  .row .grow { flex: 1; }
+  .row.removed { opacity: .5; text-decoration: line-through; }
+  .row .text { flex: 1 1 260px; }
+  .err { color: #c0392b; font-size: 12px; }
+  #behaviors { margin: 0; padding-left: 20px; color: var(--sub); }
+  #free textarea { width: 100%; height: 3.2em; }
+  #requests { margin: 4px 0; padding-left: 20px; }
+  summary { cursor: pointer; font-weight: 600; margin: 10px 0 4px; }
+  #result { position: fixed; left: 12%; right: 12%; bottom: 12px; height: 9em; font: 12px/1.4 ui-monospace, monospace; border: 2px solid var(--hot); }
+  #result[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">수정 페이지</h1>
+  <p>미정(주황)부터 답하세요. 초록은 사람이 정한 값이에요. 바꾼 것만 결과에 담겨요.</p>
+  <button id="copy" type="button">결과 복사 (0)</button>
+</header>
+<section id="view">
+  <div id="labels"></div>
+  <p id="legend"></p>
+</section>
+<section id="drawer">
+  <h2>미정 <span class="open-n" id="open-n"></span></h2>
+  <div id="cards"></div>
+  <details id="all">
+    <summary>전체 항목 펼치기</summary>
+    <h3>파츠 (3D에서 눌러도 돼요)</h3>
+    <div id="parts"></div>
+    <h3>슬라이더 (범위·간격은 mm)</h3>
+    <div id="sliders"></div>
+    <form id="add-slider" class="row" onsubmit="return false">
+      <input name="id" placeholder="id (영문)" size="8">
+      <input name="label" placeholder="이름" size="10">
+      <input name="min" type="number" placeholder="최소">
+      <input name="max" type="number" placeholder="최대">
+      <input name="step" type="number" placeholder="간격">
+      <input name="what" placeholder="무엇을 재나요? 예) 바닥에서 좌판 윗면까지" class="text">
+      <button type="button">슬라이더 추가</button>
+      <span class="err" hidden></span>
+    </form>
+    <h3>구현 명세 (내부값은 직접 고치지 않고 글로 요청해요)</h3>
+    <div id="spec"></div>
+    <h3>확인할 동작 (읽기 전용, ott-review가 판정해요)</h3>
+    <ul id="behaviors"></ul>
+    <h3>자유 입력</h3>
+    <div id="free">
+      <textarea placeholder="예) 팔걸이 높이도 조절하고 싶어요"></textarea>
+      <div class="bar"><button type="button">요청 추가</button><span class="hint">요청은 글 그대로 담겨요. AI가 설정으로 옮겨요.</span></div>
+      <ol id="requests"></ol>
+    </div>
+  </details>
+</section>
+<textarea id="result" readonly hidden></textarea>
+<script>/*THREE*/</script>
+<script>/*MODEL*/</script>
+<script id="attr-data" type="application/json">/*ATTR_DATA*/</script>
+<script>
+(function () {
+  'use strict';
+  var data = JSON.parse(document.getElementById('attr-data').textContent);
+  var orig = data.config;
+  var cfg = JSON.parse(JSON.stringify(orig)); // 화면에서 보는 지금 값
+  var marks = orig.marks && typeof orig.marks === 'object' ? orig.marks : {};
+  var changes = []; // 바꾼 것만: { path, op, value?, answer? }
+  var selected = null; // { key, parts, dims }
+  var SLIDER_FIELDS = data.sliderFields; // 고칠 수 있는 슬라이더 칸(apply가 받는 것과 같은 목록)
+  var drafts = {}; // 입력하던 글(다시 그려도 남게): 칸 이름 → 글
+  var unitText = function () { return cfg.model && cfg.model.unit ? ' ' + cfg.model.unit : ''; };
+  var $ = function (s) { return document.querySelector(s); };
+  var esc = function (s) { return String(s).replace(/~/g, '~0').replace(/\//g, '~1'); };
+  var unesc = function (s) { return s.replace(/~1/g, '/').replace(/~0/g, '~'); };
+  var el = function (tag, attrs, text) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  var btn = function (text, f, cls) {
+    var b = el('button', { type: 'button' }, text);
+    if (cls) b.className = cls;
+    b.addEventListener('click', function (e) { e.stopPropagation(); f(); });
+    return b;
+  };
+  // 입력칸: 다시 그려도 입력하던 글이 남는다(key가 같은 칸). 보낸 뒤에는 clearDraft로 비운다.
+  var draftInput = function (key, attrs) {
+    var input = el('input', attrs);
+    input.value = drafts[key] || '';
+    input.addEventListener('input', function () { drafts[key] = input.value; });
+    input.addEventListener('click', function (e) { e.stopPropagation(); });
+    return input;
+  };
+  var clearDraft = function (key) { delete drafts[key]; };
+  var show = function (v) { return v === null || v === undefined ? '(없음)' : typeof v === 'string' ? v : JSON.stringify(v); };
+  var isLabeled = function (o) { return o !== null && typeof o === 'object' && !Array.isArray(o) && 'label' in o && 'value' in o; };
+  var isOpen = function (p) { return marks[p] && marks[p].open !== undefined; };
+  var isUser = function (p) { return marks[p] && marks[p].user !== undefined; };
+  var changeAt = function (p) { return changes.filter(function (c) { return c.path === p && c.op !== 'request'; })[0]; };
+  var under = function (p, root) { return p === root || p.indexOf(root + '/') === 0; };
+  // 경로의 상태: 이번에 바꿨거나 사람이 정했으면 'user'(초록), 답하지 않은 미정이면 'open'(주황)
+  var stateOf = function (p) { return changeAt(p) || isUser(p) ? 'user' : isOpen(p) ? 'open' : ''; };
+  var stateText = { user: '내가 정함', open: '미정', '': '' };
+  $('#title').textContent = '수정: ' + (data.name || data.item);
+
+  // ---- 바꾼 것 기록 ----
+  function rec(p, op, value, answer) {
+    changes = changes.filter(function (c) { return !(c.path === p && c.op !== 'request'); });
+    var c = { path: p, op: op };
+    if (value !== undefined) c.value = value;
+    if (answer !== undefined) c.answer = answer;
+    changes.push(c);
+    render();
+  }
+  function unrec(p) {
+    changes = changes.filter(function (c) { return !(c.path === p && c.op !== 'request'); });
+    render();
+  }
+  // 슬라이더 칸 하나를 고친다. 더한 슬라이더면 그 add 값을 고치고, 원래 값으로 돌아오면 기록을 지운다.
+  function setSliderField(id, k, v) {
+    var p = '/sliders/' + esc(id);
+    var added = changeAt(p);
+    cfg.sliders[id][k] = v;
+    if (added && added.op === 'add') { added.value[k] = v; render(); return; }
+    var was = orig.sliders && orig.sliders[id] ? orig.sliders[id][k] : undefined;
+    if (v === was && !isOpen(p + '/' + k)) unrec(p + '/' + k);
+    else rec(p + '/' + k, 'set', v, String(v));
+  }
+  function removeSlider(id) {
+    var p = '/sliders/' + esc(id);
+    var added = changeAt(p) && changeAt(p).op === 'add';
+    changes = changes.filter(function (c) { return !(under(c.path, p) && c.op !== 'request'); });
+    delete cfg.sliders[id];
+    if (added) render();
+    else rec(p, 'remove');
+  }
+  // 글 요청. replace면 같은 경로의 앞 요청을 바꾼다(카드 하나에 답 하나).
+  function request(p, text, replace) {
+    if (replace) changes = changes.filter(function (c) { return !(c.path === p && c.op === 'request'); });
+    changes.push({ path: p, op: 'request', value: text });
+    render();
+  }
+
+  // ---- 3D ----
+  var three = null;
+  var UP = cfg.model && cfg.model.up;
+  var model = window.OTT_MODEL || { parts: [] };
+  function initView() {
+    var view = $('#view');
+    var renderer;
+    try {
+      var canvas = document.createElement('canvas');
+      if (!canvas.getContext('webgl2')) throw new Error('webgl2');
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    } catch (e) {
+      view.appendChild(el('div', { id: 'nogl' }, '이 브라우저는 WebGL 2를 지원하지 않아 3D를 그릴 수 없어요. 아래 목록은 그대로 쓸 수 있어요.'));
+      document.body.setAttribute('data-view', 'no-webgl');
+      return;
+    }
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    view.insertBefore(renderer.domElement, view.firstChild);
+    var scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, 1.6));
+    var key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1, 2, 1.5); scene.add(key);
+    var fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-1, 0.5, -1.5); scene.add(fill);
+    // 모델의 위 축을 화면 위(y)로 돌린다
+    var root = new THREE.Group();
+    if (UP === 'x') root.rotation.z = Math.PI / 2;
+    else if (UP !== 'y') root.rotation.x = -Math.PI / 2;
+    scene.add(root);
+    var meshes = {};
+    var openParts = {};
+    Object.keys(marks).forEach(function (p) { var m = /^\/parts\/([^/]+)\//.exec(p); if (m && isOpen(p)) openParts[unesc(m[1])] = true; });
+    model.parts.forEach(function (part) {
+      if (!part.name) return;
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(part.vertices, 3));
+      g.setIndex(part.faces);
+      g = g.toNonIndexed(); // 면마다 노멀(상자 모서리가 뭉개지지 않게)
+      g.computeVertexNormals();
+      var mat = new THREE.MeshStandardMaterial({ color: 0xc9b79c, roughness: 0.72, metalness: 0, side: THREE.DoubleSide, transparent: true });
+      var mesh = new THREE.Mesh(g, mat);
+      mesh.userData.part = part.name;
+      root.add(mesh);
+      meshes[part.name] = mesh;
+      if (openParts[part.name]) {
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xd9822b })));
+      }
+    });
+    root.updateMatrixWorld(true);
+    var box = new THREE.Box3().setFromObject(root);
+    var size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+    var span = Math.max(size.x, size.y, size.z) || 1;
+    var camera = new THREE.PerspectiveCamera(35, 1, span / 100, span * 100);
+    camera.position.copy(center).add(new THREE.Vector3(0.9, 0.6, 1.4).normalize().multiplyScalar(span * 2.4));
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.target.copy(center);
+    controls.update();
+    var modelBox = new THREE.Box3(); // 모델 좌표의 전체 상자(치수선 자리)
+    model.parts.forEach(function (p) { for (var i = 0; i < p.vertices.length; i += 3) modelBox.expandByPoint(new THREE.Vector3(p.vertices[i], p.vertices[i + 1], p.vertices[i + 2])); });
+    var dimLines = [];
+    function draw() {
+      renderer.render(scene, camera);
+      var w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+      dimLines.forEach(function (d) {
+        var v = d.mid.clone().applyMatrix4(root.matrixWorld).project(camera);
+        d.label.style.left = ((v.x + 1) / 2 * w) + 'px';
+        d.label.style.top = ((1 - v.y) / 2 * h) + 'px';
+      });
+    }
+    function resize() {
+      var w = view.clientWidth, h = view.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      draw();
+    }
+    controls.addEventListener('change', draw);
+    new ResizeObserver(resize).observe(view);
+    // 누르기(끌지 않음)로 파츠를 고른다
+    var down = null;
+    var ray = new THREE.Raycaster();
+    renderer.domElement.addEventListener('pointerdown', function (e) { down = [e.clientX, e.clientY]; });
+    renderer.domElement.addEventListener('pointerup', function (e) {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) { down = null; return; }
+      down = null;
+      var r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      var hit = ray.intersectObjects(Object.keys(meshes).map(function (n) { return meshes[n]; }), false)[0];
+      var name = hit ? hit.object.userData.part : null;
+      select(name ? { key: 'part:' + name, parts: [name], dims: [] } : null);
+    });
+    // 강조와 치수선. 버리는 치수선의 geometry·material은 dispose한다.
+    function focus(sel) {
+      var hot = {};
+      (sel ? sel.parts : []).forEach(function (n) { hot[n] = true; });
+      var any = sel && sel.parts.length > 0;
+      Object.keys(meshes).forEach(function (n) {
+        var m = meshes[n].material;
+        m.color.set(hot[n] ? 0xe8833a : 0xc9b79c);
+        m.opacity = any && !hot[n] ? 0.35 : 1;
+      });
+      dimLines.forEach(function (d) { root.remove(d.line); d.line.geometry.dispose(); d.line.material.dispose(); });
+      dimLines = [];
+      var labels = $('#labels');
+      labels.textContent = '';
+      var AX = { x: 0, y: 1, z: 2 };
+      (sel ? sel.dims : []).forEach(function (d, i) {
+        var a = [modelBox.min.x, modelBox.min.y, modelBox.min.z], b;
+        var off = span * (0.08 + 0.06 * i);
+        // 재지 않는 축은 전체 상자 바깥쪽(위 축은 바닥)에 둔다
+        var upK = UP === 'x' ? 0 : UP === 'y' ? 1 : 2;
+        [0, 1, 2].forEach(function (k) { if (k !== AX[d.axis] && k !== upK) a[k] -= off; });
+        b = a.slice();
+        a[AX[d.axis]] = d.from; b[AX[d.axis]] = d.to;
+        var g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3().fromArray(a), new THREE.Vector3().fromArray(b)]);
+        var line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x2b5fb4, depthTest: false }));
+        line.renderOrder = 2;
+        root.add(line);
+        var label = el('span', { class: 'dim' }, d.label + ' ' + Math.round(Math.abs(d.to - d.from) * 100) / 100 + unitText());
+        labels.appendChild(label);
+        dimLines.push({ line: line, label: label, mid: new THREE.Vector3().fromArray(a).add(new THREE.Vector3().fromArray(b)).multiplyScalar(0.5) });
+      });
+      draw();
+    }
+    three = { focus: focus };
+    resize();
+    document.body.setAttribute('data-view', 'ready');
+  }
+  function select(sel) {
+    selected = sel;
+    var names = sel ? sel.parts.map(function (n) { var p = cfg.parts && cfg.parts[n]; return n + ' → ' + (p && p.role ? p.role : n); }) : [];
+    $('#legend').textContent = names.length ? '강조: ' + names.join(', ') : sel && sel.dims.length ? '치수선을 보세요.' : '';
+    if (three) three.focus(sel);
+    markSelected();
+  }
+  function markSelected() {
+    [].forEach.call(document.querySelectorAll('[data-key]'), function (e) {
+      e.classList.toggle('sel', !!selected && e.getAttribute('data-key') === selected.key);
+    });
+  }
+
+  // ---- 미정 카드 ----
+  // 직접 입력: 숫자 항목은 숫자로, 글 항목은 글로. 내부값(사람이 직접 못 고치는 항목)과 구조가 있는 항목(목록·객체)은
+  // 값으로 못 바꾸므로 요청(request)으로 남긴다.
+  function parseOwn(card, text) {
+    var cur = card.current;
+    if (!card.editable || (cur !== null && typeof cur === 'object')) return { request: true }; // 내부값은 글로만
+    var numeric = typeof cur === 'number' || (card.options.length && card.options.every(function (o) { return typeof o === 'number'; }));
+    if (!numeric) return { value: text };
+    var n = Number(text);
+    return isFinite(n) && text.trim() !== '' ? { value: n } : { error: '숫자로 적어 주세요.' };
+  }
+  // 카드 답을 지금 값(cfg)에도 반영해 목록과 3D 이름이 맞게 한다
+  function applyLocal(p, v) {
+    var ks = p.split('/').slice(1).map(unesc);
+    var cur = cfg;
+    for (var i = 0; i < ks.length - 1; i++) { if (cur[ks[i]] === null || typeof cur[ks[i]] !== 'object') return; cur = cur[ks[i]]; }
+    cur[ks[ks.length - 1]] = v;
+  }
+  function answerCard(card, op, value, answer) {
+    if (op === 'set') applyLocal(card.path, value);
+    changes = changes.filter(function (c) { return !(c.path === card.path && c.op === 'request'); }); // 답 하나만
+    rec(card.path, op, value, answer);
+  }
+  function renderCards() {
+    var box = $('#cards');
+    box.textContent = '';
+    var cards = data.cards.filter(function (c) {
+      var m = /^\/sliders\/([^/]+)/.exec(c.path);
+      return !m || (cfg.sliders && cfg.sliders[unesc(m[1])]); // 지운 슬라이더의 카드는 감춘다
+    });
+    $('#open-n').textContent = String(cards.filter(function (c) { return !changeAt(c.path); }).length);
+    if (!cards.length) box.appendChild(el('p', { class: 'hint' }, '미정이 없어요. 고칠 것이 있으면 전체 항목을 펼치세요.'));
+    cards.forEach(function (card) {
+      // 값으로 답했으면 미정이 닫힌다(내가 정함). 글 요청은 AI가 옮긴 뒤에 닫히므로 아직 미정이다(요청함).
+      var done = !!changeAt(card.path), asked = !done && !!reqFor(card.path);
+      var c = el('article', { class: 'card ' + (done ? 'done' : 'open'), 'data-path': card.path, 'data-key': 'card:' + card.path });
+      var head = el('div', { class: 'bar' });
+      head.appendChild(el('h4', {}, card.q));
+      head.appendChild(el('span', { class: 'state' }, done ? '내가 정함' : asked ? '요청함' : '미정'));
+      c.appendChild(head);
+      c.appendChild(el('p', { class: 'why' }, 'AI 추측: ' + card.why));
+      c.appendChild(el('p', { class: 'now' }, '지금: ' + show(card.current)));
+      var row = el('div', { class: 'bar' });
+      card.options.forEach(function (o) {
+        var label = isLabeled(o) ? String(o.label) : show(o);
+        row.appendChild(btn(label, function () { answerCard(card, 'set', isLabeled(o) ? o.value : o, label); }, 'opt'));
+      });
+      // 값이 아직 없으면(단위 미정) "그대로 둬"는 답이 되지 않는다
+      if (card.current !== null) row.appendChild(btn('그대로 둬', function () { answerCard(card, 'confirm', undefined, '그대로 둬'); }));
+      var draftKey = 'card:' + card.path;
+      var input = draftInput(draftKey, { placeholder: card.editable ? '직접 입력' : '어떻게 바꿀지 글로', class: 'own' });
+      var err = el('span', { class: 'err', hidden: '' });
+      row.appendChild(input);
+      row.appendChild(btn('입력', function () {
+        var t = input.value.trim();
+        var r = parseOwn(card, t);
+        if (!t || r.error) { err.textContent = r.error || '내용을 적어 주세요.'; err.hidden = false; return; }
+        clearDraft(draftKey);
+        if (r.request) { changes = changes.filter(function (c) { return !(c.path === card.path && c.op !== 'request'); }); request(card.path, t, true); return; }
+        answerCard(card, 'set', r.value, t);
+      }));
+      row.appendChild(err);
+      c.appendChild(row);
+      var ch = changeAt(card.path), rq = reqFor(card.path);
+      if (ch || rq) c.appendChild(el('p', { class: 'now' }, '답: ' + (ch ? (ch.answer !== undefined ? ch.answer : show(ch.value)) : rq.value + ' (글로 요청)')));
+      c.addEventListener('click', function () { select({ key: 'card:' + card.path, parts: card.parts, dims: card.dims }); });
+      box.appendChild(c);
+    });
+  }
+  var reqFor = function (p) { return changes.filter(function (c) { return c.path === p && c.op === 'request'; })[0]; };
+
+  // ---- 전체 항목 ----
+  function stateTag(p) {
+    var s = stateOf(p);
+    return el('span', { class: 'state' }, stateText[s]);
+  }
+  function renderParts() {
+    var box = $('#parts');
+    box.textContent = '';
+    if (cfg.model) {
+      var u = el('div', { class: 'row ' + stateOf('/model/unit'), 'data-path': '/model/unit' });
+      u.appendChild(el('b', {}, '단위'));
+      var sel = el('select');
+      sel.appendChild(el('option', { value: '' }, '(미정)'));
+      (data.units || []).forEach(function (k) { sel.appendChild(el('option', { value: k }, k)); });
+      sel.value = cfg.model.unit || '';
+      sel.addEventListener('change', function () {
+        if (!sel.value) return;
+        cfg.model.unit = sel.value;
+        if (sel.value === orig.model.unit && !isOpen('/model/unit')) unrec('/model/unit');
+        else rec('/model/unit', 'set', sel.value, sel.value);
+      });
+      u.appendChild(sel);
+      u.appendChild(stateTag('/model/unit'));
+      box.appendChild(u);
+    }
+    Object.keys(cfg.parts || {}).forEach(function (n) {
+      var p = '/parts/' + esc(n) + '/role';
+      var row = el('div', { class: 'row ' + stateOf(p), 'data-path': p, 'data-key': 'part:' + n });
+      row.appendChild(el('b', {}, cfg.parts[n].role || n));
+      row.appendChild(el('span', { class: 'name' }, '원래 이름 ' + n));
+      row.appendChild(el('span', { class: 'grow' }));
+      row.appendChild(stateTag(p));
+      var input = el('input', { size: '10', placeholder: '역할 이름', 'data-field': 'role' });
+      input.value = cfg.parts[n].role || '';
+      input.addEventListener('click', function (e) { e.stopPropagation(); });
+      input.addEventListener('change', function () {
+        var v = input.value.trim();
+        if (!v) return;
+        cfg.parts[n].role = v;
+        if (v === orig.parts[n].role && !isOpen(p)) unrec(p);
+        else rec(p, 'set', v, v);
+      });
+      row.appendChild(input);
+      row.addEventListener('click', function () { select({ key: 'part:' + n, parts: [n], dims: [] }); });
+      box.appendChild(row);
+    });
+  }
+  function renderSliders() {
+    var box = $('#sliders');
+    box.textContent = '';
+    var removed = changes.filter(function (c) { return c.op === 'remove'; });
+    Object.keys(cfg.sliders || {}).forEach(function (id) {
+      var s = cfg.sliders[id];
+      var p = '/sliders/' + esc(id);
+      var anyOpen = Object.keys(marks).some(function (m) { return under(m, p) && isOpen(m) && !changeAt(m); });
+      var anyUser = Object.keys(SLIDER_FIELDS).some(function (k) { return stateOf(p + '/' + k) === 'user'; }) || changeAt(p);
+      var row = el('div', { class: 'row ' + (anyOpen ? 'open' : anyUser ? 'user' : ''), 'data-path': p, 'data-key': 'slider:' + id });
+      row.appendChild(el('b', {}, s.label || id));
+      row.appendChild(el('span', { class: 'name' }, id));
+      Object.keys(SLIDER_FIELDS).forEach(function (k) {
+        var num = k !== 'label';
+        var input = el('input', { type: num ? 'number' : 'text', 'data-field': k, title: SLIDER_FIELDS[k], size: '8' });
+        input.value = s[k] === undefined ? '' : String(s[k]);
+        if (stateOf(p + '/' + k) === 'open') input.style.borderColor = 'var(--open)';
+        input.addEventListener('click', function (e) { e.stopPropagation(); });
+        input.addEventListener('change', function () {
+          var v = num ? Number(input.value) : input.value.trim();
+          if (num ? input.value === '' || !isFinite(v) : !v) return;
+          setSliderField(id, k, v);
+        });
+        row.appendChild(el('span', { class: 'name' }, SLIDER_FIELDS[k]));
+        row.appendChild(input);
+      });
+      row.appendChild(el('span', { class: 'grow' }));
+      row.appendChild(el('span', { class: 'state' }, anyOpen ? '미정' : anyUser ? '내가 정함' : ''));
+      row.appendChild(btn('삭제', function () { removeSlider(id); }));
+      row.addEventListener('click', function () {
+        var card = data.cards.filter(function (c) { return under(c.path, p); })[0];
+        select({ key: 'slider:' + id, parts: card ? card.parts : [], dims: card ? card.dims : (s.measure ? [{ axis: s.measure.axis, from: s.measure.from, to: s.measure.to, label: s.label || id }] : []) });
+      });
+      box.appendChild(row);
+    });
+    removed.forEach(function (c) {
+      var id = unesc(c.path.split('/')[2]);
+      var row = el('div', { class: 'row removed', 'data-path': c.path });
+      row.appendChild(el('b', {}, (orig.sliders[id] && orig.sliders[id].label) || id));
+      row.appendChild(el('span', { class: 'name' }, '지움'));
+      row.appendChild(btn('되돌리기', function () { cfg.sliders[id] = JSON.parse(JSON.stringify(orig.sliders[id])); unrec(c.path); }));
+      box.appendChild(row);
+    });
+  }
+  // 구현 명세의 내부값: 읽기만 하고 글로 요청한다
+  function specRows() {
+    var rows = [];
+    var o = function (v) { return v && typeof v === 'object' ? v : {}; };
+    Object.keys(o(cfg.bands)).forEach(function (k) {
+      var b = cfg.bands[k];
+      rows.push(['/bands/' + esc(k), '구간 ' + (b.label || k), b.axis + '축 ' + (b.range || []).join('~') + ', 늘이는 양 ' + b.grow + ', 밀려나는 쪽 ' + b.moves]);
+    });
+    Object.keys(o(cfg.sliders)).forEach(function (k) {
+      var s = cfg.sliders[k];
+      if (s.measure) rows.push(['/sliders/' + esc(k) + '/measure', '슬라이더 ' + (s.label || k) + '의 재는 곳', s.measure.axis + '축 ' + s.measure.from + '~' + s.measure.to + ', 늘이는 양 ' + s.adjust + (s.also && s.also.length ? ', 연동 ' + s.also.length + '개' : '')]);
+    });
+    Object.keys(o(cfg.follows)).forEach(function (k) {
+      var f = cfg.follows[k];
+      rows.push(['/follows/' + esc(k), '따라 바뀌는 치수 ' + (f.label || k), f.measure ? f.measure.axis + '축 ' + f.measure.from + '~' + f.measure.to : '']);
+    });
+    Object.keys(o(cfg.parts)).forEach(function (k) {
+      var p = cfg.parts[k];
+      if (p.keep) rows.push(['/parts/' + esc(k) + '/keep', '형상 유지 ' + (p.role || k), '유지할 축 ' + p.keep]);
+    });
+    (Array.isArray(cfg.rules) ? cfg.rules : []).forEach(function (r, i) { rows.push(['/rules/' + i, '부착 관계', JSON.stringify(r)]); });
+    (Array.isArray(cfg.builtins) ? cfg.builtins : []).forEach(function (b, i) { rows.push(['/builtins/' + i, '내장 변형 ' + b.use, b.part || '']); });
+    (Array.isArray(cfg.extensions) ? cfg.extensions : []).forEach(function (e, i) { rows.push(['/extensions/' + i, '확장 변형 ' + e.file, (e.parts || []).join(', ')]); });
+    return rows;
+  }
+  function renderSpec() {
+    var box = $('#spec');
+    box.textContent = '';
+    var rows = specRows();
+    if (!rows.length) box.appendChild(el('p', { class: 'hint' }, '아직 없어요.'));
+    rows.forEach(function (r) {
+      var row = el('div', { class: 'row ' + stateOf(r[0]), 'data-path': r[0] });
+      row.appendChild(el('b', {}, r[1]));
+      row.appendChild(el('span', { class: 'name' }, r[2]));
+      row.appendChild(stateTag(r[0]));
+      var input = draftInput('spec:' + r[0], { class: 'text', placeholder: '어떻게 고칠까요? (글로 요청)' });
+      row.appendChild(input);
+      row.appendChild(btn('요청', function () { var t = input.value.trim(); if (t) { clearDraft('spec:' + r[0]); request(r[0], t); } }));
+      box.appendChild(row);
+    });
+  }
+  function renderBehaviors() {
+    var box = $('#behaviors');
+    box.textContent = '';
+    var list = Array.isArray(cfg.behaviors) ? cfg.behaviors : [];
+    if (!list.length) box.appendChild(el('li', {}, '아직 없어요(ott-spec이 정해요).'));
+    list.forEach(function (b) { box.appendChild(el('li', {}, b)); });
+  }
+  function renderRequests() {
+    var box = $('#requests');
+    box.textContent = '';
+    changes.forEach(function (c) {
+      if (c.op !== 'request') return;
+      var li = el('li', {}, (c.path === '/' ? '' : c.path + ': ') + c.value + ' ');
+      li.appendChild(btn('지우기', function () { changes = changes.filter(function (x) { return x !== c; }); render(); }));
+      box.appendChild(li);
+    });
+  }
+  // 슬라이더 추가: 이름·범위·간격과 무엇을 재는지. 재는 곳·늘이는 곳(내부값)은 AI가 정한다.
+  var addForm = $('#add-slider');
+  addForm.querySelector('button').addEventListener('click', function () {
+    var f = function (n) { return addForm.querySelector('[name="' + n + '"]').value.trim(); };
+    var err = addForm.querySelector('.err');
+    var id = f('id'), v = { label: f('label'), min: Number(f('min')), max: Number(f('max')) };
+    if (f('step') !== '') v.step = Number(f('step'));
+    if (f('what')) v.what = f('what');
+    var problem = !/^[A-Za-z][A-Za-z0-9_-]*$/.test(id) ? 'id는 영문으로 시작하는 영문·숫자로 적어 주세요.'
+      : cfg.sliders && cfg.sliders[id] ? '이미 있는 id예요.'
+      : !v.label ? '이름을 적어 주세요.'
+      : f('min') === '' || f('max') === '' || !isFinite(v.min) || !isFinite(v.max) || (v.step !== undefined && !isFinite(v.step)) ? '최소·최대(·간격)를 숫자로 적어 주세요.' : '';
+    if (problem) { err.textContent = problem; err.hidden = false; return; }
+    err.hidden = true;
+    cfg.sliders = cfg.sliders || {};
+    cfg.sliders[id] = { label: v.label, min: v.min, max: v.max, step: v.step };
+    addForm.reset();
+    rec('/sliders/' + esc(id), 'add', v);
+  });
+  $('#free button').addEventListener('click', function () {
+    var ta = $('#free textarea');
+    var t = ta.value.trim();
+    if (!t) return;
+    ta.value = '';
+    request('/', t);
+  });
+
+  function render() {
+    renderCards();
+    renderParts();
+    renderSliders();
+    renderSpec();
+    renderBehaviors();
+    renderRequests();
+    $('#copy').textContent = '결과 복사 (' + changes.length + ')';
+    markSelected();
+  }
+  $('#copy').addEventListener('click', function () {
+    var text = JSON.stringify({ ott: 'attr-edit', item: data.item, base: data.base, changes: changes }, null, 2);
+    var ta = $('#result');
+    ta.value = text; ta.hidden = false; ta.select();
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+  });
+
+  render();
+  initView();
+  if (data.cards.length) select({ key: 'card:' + data.cards[0].path, parts: data.cards[0].parts, dims: data.cards[0].dims });
+})();
+</script>
+</body>
+</html>

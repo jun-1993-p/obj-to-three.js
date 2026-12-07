@@ -204,6 +204,7 @@ Status: ready-for-agent
 ### 수정 페이지
 - `ott-attr-edit`이 `config.json`과 `lib/model.js`를 한 HTML(`attr-edit.html`)로 구워 만든다(로컬 서버 없음). B안 배치(위 3D, 아래 서랍). 결과 복사 JSON은 `ott`/`item`/`base`(구울 때 `config.json` 해시)/`changes:[{path, op, value, answer?}]`이며 `op`는 `set`·`confirm`·`add`·`remove`·`request`. 정확한 이름은 구현에서 확정한다.
 - 3D는 `lib/model.js`의 파싱 결과를 three.js로 그린다(프로토타입의 상자 근사는 버림).
+- (확정, skill-build 17) 모델은 `lib/`를 읽지 않고 `bake`가 OBJ에서 `lib/model.js`와 같은 classic 스크립트(`core/lib.mjs`의 `modelScript`)를 만들어 넣는다. `ott-plan` 직후(`ott-build` 전)에도 쓰기 때문이다. OBJ 해시가 `model.hash`와 다르면 굽지 않는다. `op` 이름은 위 다섯 개로 확정, `format`은 쓰지 않는다. `set`은 사람이 고칠 수 있는 항목(파츠 역할 이름, 단위, 슬라이더 이름·범위·간격)이나 미정의 후보 값만 받고, 바뀐 경로는 `marks`에 `user`로 남는다.
 
 ### 구현 명세와 기록
 - `spec.md`는 하나뿐이고 정의의 기준이다. 별도 기록 파일(`review.md` 등)은 없다. 한 일은 대화로 보고하고, 이어질 상태는 작업 목록 항목 끝 `(멈춤|리뷰 실패|확인 못 함|어긋남: 이유 한 줄)`로만 남기며 통과하면 지운다. 이력은 git이다.

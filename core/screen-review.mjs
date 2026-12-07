@@ -170,13 +170,14 @@ const readOut = (html) => {
 const fmt = (v) => String(Math.round(v * 100) / 100);
 const sizeName = ([w, h]) => `${w}×${h}`;
 
-// 결과: { items: [{ name, status: 통과|실패|확인 못 함, why? }], findings, shots: [{ label, file }] }
+// 결과: { items: [{ name, status: 통과|실패|확인 못 함, why? }], findings, shots: [{ label, file }], noBrowser? }
+// noBrowser: 쓸 브라우저가 없어 모두 확인 못 함이면 true
 // ctx: { config, model, exts, configOk }
 export async function screenBrowser(dir, { config, model, exts = {}, configOk }) {
   const findings = [];
   const shots = [];
   const all = Object.values(SCREEN_ITEMS);
-  const cannot = (why) => ({ items: all.map((name) => ({ name, status: '확인 못 함', why })), findings, shots });
+  const cannot = (why, noBrowser = false) => ({ items: all.map((name) => ({ name, status: '확인 못 함', why })), findings, shots, noBrowser });
   const lib = path.join(dir, 'lib');
   if (!fs.existsSync(path.join(lib, 'index.html'))) {
     findings.push({ level: '알림', path: 'lib/', msg: '조절기(lib/)가 없어 화면 검사를 못 했어요(확인 못 함). ott-build로 만든 뒤 다시 리뷰하세요.' });
@@ -186,7 +187,7 @@ export async function screenBrowser(dir, { config, model, exts = {}, configOk })
   const browser = findBrowser();
   if (!browser) {
     findings.push({ level: '알림', path: 'screen/', msg: '헤드리스로 쓸 브라우저(Chrome/Edge)가 없어 화면 검사와 스크린샷을 못 했어요(확인 못 함, 실패가 아니에요). 보려면 Chrome이나 Edge를 깔거나 OTT_BROWSER에 경로를 적으세요.' });
-    return cannot('브라우저가 없어요');
+    return cannot('브라우저가 없어요', true);
   }
   findings.push(...staleLib(dir));
 

@@ -27,6 +27,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const NEXT_SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'ott-review', 'SKILL.md');
 // ott-build가 고칠 수 있는 최상위 항목(builtins는 points만)
 const EDITABLE = ['bands', 'builtins', 'extensions'];
+const isUnder = (p, root) => p === root || p.startsWith(root + '/');
 
 function fail(msg, code = 1) {
   console.error(msg);
@@ -37,13 +38,12 @@ async function loadCore() {
   const at = (f) => path.join(dir, 'core', f);
   if (!fs.existsSync(at('ott.mjs'))) fail('core/가 없어요. ott-setup을 먼저 부르세요. 아무것도 하지 않았어요.');
   const imp = (f) => import(pathToFileURL(at(f)).href);
-  const engine = await imp('engine.mjs');
   const core = {
     ...(await imp('obj.mjs')), ...(await imp('config-check.mjs')), ...(await imp('spec.mjs')), ...(await imp('lib.mjs')),
     ...(await imp('ext-load.mjs')), ...(await imp('review.mjs')), ...(await imp('manifest.mjs')), ...(await imp('screen-review.mjs')),
-    measure: engine.measure, deform: engine.deform, limits: engine.limits,
+    ...(await imp('work.mjs')),
   };
-  if (typeof core.workPlan !== 'function' || typeof core.markWorkItem !== 'function') {
+  if (typeof core.workPlan !== 'function' || typeof core.markWorkItem !== 'function' || typeof core.verifyWorkItem !== 'function') {
     fail('core/가 이 스킬보다 오래됐어요. ott-setup으로 core/를 갱신하세요. 아무것도 하지 않았어요.');
   }
   return core;
@@ -132,160 +132,6 @@ function itemAt(list, arg) {
   return n;
 }
 
-// OBJ를 파싱한다. 결과: { model } 또는 { model: null, error: 오류 한 건 }
-function parseModel(core, config) {
-  try {
-    return { model: core.parseObj(fs.readFileSync(path.resolve(dir, config.model.obj), 'utf8')) };
-  } catch (e) {
-    return { model: null, error: { level: '오류', path: '/model/obj', msg: `OBJ를 읽을 수 없어요(${e.code ?? e.message}). ott-setup부터 다시 하세요.` } };
-  }
-}
-
-// 설정 검사(확장 파일 포함): ott.mjs check와 같은 판정. 결과 { findings, model, exts }
-function checkAll(core, config) {
-  const { model, error } = parseModel(core, config);
-  const out = error ? [error] : [];
-  const loaded = core.loadExtensions(dir, config);
-  for (const e of loaded.errors) out.push({ level: '오류', path: e.path, msg: e.msg });
-  return { findings: [...core.checkConfig(config, model, loaded.exts), ...out], model, exts: loaded.exts };
-}
-
-const isUnder = (p, root) => p === root || p.startsWith(root + '/');
-const keepPath = (p) => /^\/parts\/[^/]+\/(keep|anchor)(\/|$)/.test(p);
-// 엔진이 변형·한계에 쓰지 않는 항목: 이 오류는 값을 돌려 보는 항목(슬라이더 등)을 막지 않는다(뒤 항목에서 고친다)
-const ENGINE_FREE = ['/finishes', '/screen', '/layout', '/behaviors', '/cases', '/instruction', '/marks'];
-const FOLLOW_TOLERANCE_MM = 0.01;
-
-// 항목 하나의 확인. 결과: [{ level, path, msg }](오류가 없으면 통과)
-function verifyItem(core, config, item) {
-  const out = [];
-  const err = (p, msg) => out.push({ level: '오류', path: p, msg });
-  const { findings, model, exts } = checkAll(core, config);
-  const errors = findings.filter((f) => f.level === '오류');
-  const pick = (test) => errors.filter((f) => f.path === '/' || test(f.path));
-  // 엔진으로 값을 돌려 보는 항목: 엔진이 쓰는 설정이 오류 없이 통과해야 돌릴 수 있다. 결과: 돌렸으면 true
-  const engineReady = () => {
-    const blocking = errors.filter((f) => !ENGINE_FREE.some((r) => isUnder(f.path, r)));
-    if (blocking.length) {
-      out.push(...blocking);
-      return false;
-    }
-    if (config.model?.unit === undefined || config.model?.unit === null) {
-      err('/model/unit', '단위가 미정이라 잰 치수를 확인할 수 없어요. ott-plan에서 단위를 정하세요.');
-      return false;
-    }
-    return true;
-  };
-  const review = (test) => {
-    if (engineReady()) out.push(...core.reviewValues(config, model, exts).findings.filter((f) => f.level === '오류' && test(f.path)));
-  };
-  const ref = item.ref === undefined ? '' : core.esc(String(item.ref));
-
-  switch (item.kind) {
-    case 'parts':
-      out.push(...pick((p) => isUnder(p, '/item') || isUnder(p, '/model') || (isUnder(p, '/parts') && !keepPath(p) && !/^\/parts\/[^/]+\/hitboxes(\/|$)/.test(p))));
-      break;
-    case 'bands':
-      out.push(...pick((p) => isUnder(p, '/bands')));
-      break;
-    case 'builtins':
-      out.push(...pick((p) => isUnder(p, '/builtins')));
-      break;
-    case 'finishes':
-      out.push(...pick((p) => isUnder(p, '/finishes')));
-      break;
-    case 'keep':
-      review(keepPath);
-      break;
-    case 'slider':
-      // '/sliders'는 한계를 계산하지 못한 것(모든 슬라이더에 걸림)
-      review((p) => p === '/sliders' || isUnder(p, `/sliders/${ref}`));
-      break;
-    case 'follow':
-      out.push(...pick((p) => isUnder(p, `/follows/${ref}`)));
-      if (!out.length && engineReady()) out.push(...followProblems(core, config, model, exts, item.ref));
-      break;
-    case 'rule':
-      // 부착 관계는 한계가 지킨다: 모든 슬라이더의 세 점에서 막히거나 한계를 넘는 곳이 없어야 한다
-      out.push(...pick((p) => isUnder(p, `/rules/${ref}`)));
-      if (!out.length) review((p) => isUnder(p, '/sliders'));
-      break;
-    case 'ext-transform':
-    case 'ext-overlap':
-      review((p) => p === '/extensions' || isUnder(p, `/extensions/${ref}`));
-      break;
-    case 'screen':
-      if (!fs.existsSync(path.join(dir, 'screen'))) err('screen/', '화면 파일이 없어요. start를 다시 돌리면 기본 레이아웃을 복사해요.');
-      else out.push(...core.screenProblems(dir), ...core.screenStatic(dir));
-      break;
-    case 'lib':
-      out.push(...errors, ...core.screenProblems(dir));
-      if (!out.some((f) => f.level === '오류')) out.push(...libProblems(core, config));
-      break;
-    default:
-      err('spec.md', `모르는 작업 종류 '${item.kind}'예요. ott-setup으로 core/와 스킬을 맞추세요.`);
-  }
-  return out;
-}
-
-// 따라 바뀌는 치수: 슬라이더마다 한계의 최솟값·최댓값에서 재어, 어느 슬라이더로든 바뀌고 하한(min) 밑으로 가지 않는지
-function followProblems(core, config, model, exts, id) {
-  const f = config.follows[id];
-  const at = `/follows/${core.esc(id)}`;
-  const original = core.measure(config, f.measure);
-  const lim = core.limits(config, model, {}, exts);
-  let moved = false;
-  for (const [sid, { min, max }] of Object.entries(lim)) {
-    for (const v of [min, max]) {
-      const got = core.measure(config, f.measure, core.deform(config, model, { [sid]: v }, exts).amounts);
-      if (Math.abs(got - original) > FOLLOW_TOLERANCE_MM) moved = true;
-      if (Number.isFinite(f.min) && got < f.min - FOLLOW_TOLERANCE_MM) {
-        return [{ level: '오류', path: at, msg: `슬라이더 '${sid}' ${Math.round(v * 100) / 100}mm에서 ${Math.round(got * 100) / 100}mm로 하한 ${f.min}mm보다 짧아요. 구간이나 확장을 고치세요.` }];
-      }
-    }
-  }
-  return moved ? [] : [{ level: '오류', path: at, msg: '어느 슬라이더를 움직여도 바뀌지 않아요. 잰 곳이 늘이는 구간을 지나게 구간을 고치세요.' }];
-}
-
-// lib/가 지금 core/·OBJ·설정·화면·확장으로 만든 것인지
-function libProblems(core, config) {
-  const out = [];
-  const rebuild = '`node core/ott.mjs build`로 다시 만드세요.';
-  const lib = path.join(dir, 'lib');
-  let record;
-  try {
-    record = JSON.parse(fs.readFileSync(path.join(lib, core.BUILD_RECORD), 'utf8'));
-  } catch {
-    return [{ level: '오류', path: 'lib/', msg: `lib/가 없거나 만든 기록(${core.BUILD_RECORD})이 없어요. ${rebuild}` }];
-  }
-  const stale = (p, why) => out.push({ level: '오류', path: p, msg: `${why} ${rebuild}` });
-  if (record.core !== core.coreHash(path.join(dir, 'core'))) stale(`lib/${core.BUILD_RECORD}`, 'lib/를 만든 뒤 core/가 바뀌었어요.');
-  if (record.obj !== config.model.hash) stale(`lib/${core.BUILD_RECORD}`, 'lib/를 만든 OBJ가 지금 OBJ와 달라요.');
-  const configJs = `window.OTT_CONFIG = ${JSON.stringify(config)};`;
-  const libConfig = path.join(lib, 'config.js');
-  if (!fs.existsSync(libConfig) || !fs.readFileSync(libConfig, 'utf8').includes(configJs)) stale('lib/config.js', 'lib/의 설정이 지금 config.json과 달라요.');
-  if (!fs.existsSync(path.join(lib, 'model.js'))) stale('lib/model.js', 'lib/model.js가 없어요.');
-  // 화면 파일(index.html은 고정 코드 자리를 바꾸므로 빼고)과 확장 파일은 그대로 복사돼 있어야 한다
-  const copies = [
-    ...filesUnder(path.join(dir, 'screen')).filter((f) => f !== 'index.html').map((f) => [`screen/${f}`, f]),
-    ...filesUnder(path.join(dir, 'ext')).map((f) => [`ext/${f}`, `ext/${f}`]),
-  ];
-  for (const [src, dst] of copies) {
-    const a = path.join(dir, src);
-    const b = path.join(lib, dst);
-    if (!fs.existsSync(b) || !fs.readFileSync(a).equals(fs.readFileSync(b))) stale(`lib/${dst}`, `${src}가 lib/에 반영돼 있지 않아요.`);
-  }
-  return out;
-}
-
-function filesUnder(d, base = d) {
-  if (!fs.existsSync(d)) return [];
-  return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(d, e.name);
-    return e.isDirectory() ? filesUnder(p, base) : [path.relative(base, p).split(path.sep).join('/')];
-  });
-}
-
 function report(core, findings) {
   for (const f of findings) console.log(core.formatFinding(f));
   return findings.filter((f) => f.level === '오류').length;
@@ -294,7 +140,7 @@ function report(core, findings) {
 function verify(core, arg) {
   const { config, list, plan } = readState(core);
   const n = itemAt(list, arg);
-  const errors = report(core, verifyItem(core, config, plan[n - 1]));
+  const errors = report(core, core.verifyWorkItem(dir, config, plan[n - 1]));
   console.log(errors ? `작업 ${n}번 확인: 통과 못 함(오류 ${errors}개).` : `작업 ${n}번 확인: 통과.`);
   return { errors, n, list };
 }
@@ -388,11 +234,11 @@ function edit(core, file) {
   for (const d of diffs) console.log(`[고침] ${d.path}: ${show(d.b)} → ${show(d.a)}`);
   // 설정 블록과 그 설정에서 나온 표·작업 목록을 함께 다시 만든다. 글이 그대로인 항목의 체크·상태는 남는다.
   // 두 파일은 새 spec.md를 다 만든 뒤에 함께 쓴다(도중에 실패해도 둘이 어긋나지 않게).
-  let out = core.carryWorkMarks(md, core.renderSpec(next, parseModel(core, next).model, core.readProse(md)));
+  let out = core.carryWorkMarks(md, core.renderSpec(next, core.parseProjectModel(dir, next).model, core.readProse(md)));
   // 체크가 남은 항목도 바뀐 설정에서 다시 확인한다: 처음 통과 못 한 항목부터 아래는 모두 체크를 푼다(위에서부터 다시 한다)
   const plan = core.workPlan(next);
   const list = core.readWorkList(out);
-  const broken = list.find((it) => it.done && verifyItem(core, next, plan[it.n - 1]).some((f) => f.level === '오류'));
+  const broken = list.find((it) => it.done && core.verifyWorkItem(dir, next, plan[it.n - 1]).some((f) => f.level === '오류'));
   if (broken) {
     for (const it of list) if (it.n >= broken.n && it.done) out = core.markWorkItem(out, it.n, { done: false });
     console.log(`고친 설정에서 작업 ${broken.n}번이 더는 통과하지 않아 ${broken.n}번부터 체크를 풀었어요.`);

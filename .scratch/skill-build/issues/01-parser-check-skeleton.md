@@ -6,11 +6,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 합성 OBJ 정상 모델 2개와 짝이 되는 `config.json`이 `tests/fixtures/`에 있다(저작권 문제 없음).
-- [ ] `check`가 정상 쌍에서 오류 0, 일부러 망가뜨린 설정에서 경로가 적힌 `[오류]`를 낸다.
-- [ ] 파서 보강 3건이 각각 시험으로 확인된다(예외 없이 읽힘).
-- [ ] 같은 이름 그룹 합침, 음수 인덱스, 4각형 이상 면의 삼각형 쪼개기가 시험된다.
-- [ ] three.js `OBJLoader` 결과와 그룹 수·이름·꼭짓점 수가 같고 좌표 차이가 Float32 반올림 수준임을 시험이 보인다(`OBJLoader`는 시험 기준으로만 쓰고 고정 코드는 의존하지 않는다).
-- [ ] Node 내장 모듈만 쓰고 `npm install` 없이 `node --test`가 돈다.
+- [x] 합성 OBJ 정상 모델 2개와 짝이 되는 `config.json`이 `tests/fixtures/`에 있다(저작권 문제 없음).
+- [x] `check`가 정상 쌍에서 오류 0, 일부러 망가뜨린 설정에서 경로가 적힌 `[오류]`를 낸다.
+- [x] 파서 보강 3건이 각각 시험으로 확인된다(예외 없이 읽힘).
+- [x] 같은 이름 그룹 합침, 음수 인덱스, 4각형 이상 면의 삼각형 쪼개기가 시험된다.
+- [x] three.js `OBJLoader` 결과와 그룹 수·이름·꼭짓점 수가 같고 좌표 차이가 Float32 반올림 수준임을 시험이 보인다(`OBJLoader`는 시험 기준으로만 쓰고 고정 코드는 의존하지 않는다).
+- [x] Node 내장 모듈만 쓰고 `npm install` 없이 `node --test`가 돈다.

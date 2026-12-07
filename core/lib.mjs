@@ -10,7 +10,9 @@
 //               좌표는 소수 둘째 자리로 반올림하고 같은 좌표의 꼭짓점은 하나로 합친다(ADR-0004).
 //  - config.js: window.OTT_CONFIG = config.json 내용
 //  - ext/: 프로젝트의 것을 그대로 복사(있을 때만). 설정 extensions의 파일만 <script>로 넣는다.
-//  - BUILD_RECORD(ott-build.json): { core: 만들 때의 core/ 해시, obj: OBJ 해시, parser: 파서 버전 }
+//  - BUILD_RECORD(ott-build.json): { core: 만들 때의 core/ 해시, obj: OBJ 해시, parser: 파서 버전, review? }
+//               review는 ott-review가 모두 통과해 닫을 때 적는 리뷰 통과 표시다({ config: 그때 config.json 해시 }).
+//               lib/를 다시 만들면 표시도 사라진다(붙이기 전에 다시 리뷰). markReviewed·reviewMarkProblem.
 // 모두 classic 스크립트라 fetch 없이 file://과 allow-same-origin 없는 sandbox iframe에서 열린다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -140,6 +142,43 @@ export function assembleLib(dir, config, model, target = 'lib') {
   fs.rmSync(path.join(dir, target), { recursive: true, force: true });
   fs.renameSync(lib, path.join(dir, target));
   return out;
+}
+
+// lib/의 만든 기록. 없거나 깨졌으면 null
+function readRecord(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'lib', BUILD_RECORD), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+const writeRecord = (dir, record) => fs.writeFileSync(path.join(dir, 'lib', BUILD_RECORD), JSON.stringify(record, null, 2) + '\n');
+
+// 리뷰 통과 표시를 적는다(ott-review finish가 모두 통과했을 때). lib/가 없으면 false.
+export function markReviewed(dir) {
+  const record = readRecord(dir);
+  if (!record) return false;
+  writeRecord(dir, { ...record, review: { config: fileHash(path.join(dir, 'config.json')) } });
+  return true;
+}
+
+// 리뷰 통과 표시를 지운다(ott-review start: 다시 리뷰하는 동안에는 통과가 아니다)
+export function clearReviewed(dir) {
+  const record = readRecord(dir);
+  if (!record || !('review' in record)) return;
+  delete record.review;
+  writeRecord(dir, record);
+}
+
+// 지금 lib/가 리뷰를 통과한 그대로인지. 그렇다면 null, 아니면 이유 한 문장.
+export function reviewMarkProblem(dir) {
+  const record = readRecord(dir);
+  if (!record) return 'lib/가 없거나 만든 기록이 없어요(구현 전이에요).';
+  if (!record.review) return 'lib/에 리뷰 통과 표시가 없어요(리뷰 전이거나, 리뷰 뒤 다시 구현했거나, 리뷰를 통과하지 못했어요).';
+  if (!fs.existsSync(path.join(dir, 'config.json')) || record.review.config !== fileHash(path.join(dir, 'config.json'))) {
+    return '리뷰를 통과한 뒤 config.json이 바뀌었어요.';
+  }
+  return null;
 }
 
 // lib/에 적힌 core/ 해시와 지금 core/를 견준다. lib/나 core/가 없으면 알릴 것이 없다.

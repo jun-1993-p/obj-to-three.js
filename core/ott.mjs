@@ -11,6 +11,11 @@
 //                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 복사한다
 //                     (전역 ~/.ott/screen/이 있고 약속 번호가 같으면 그것, 아니면 core/screen-default/).
 //       build --preview  같은 조립을 lib/ 대신 plan-preview/에 한다(ott-plan이 레이아웃을 정할 때 연다).
+//       embed [--check] [--html <파일|주소>] [--line <줄>] [--values <JSON>] [--finish <id>] [--title <글>]
+//                     붙이기 마법사(embed.mjs). --check면 시작 검사와 붙일 곳만 보고 묻지 않는다. 리뷰 통과 표시가 없으면 ott-review를 안내하고 멈춘다(종료 상태 1).
+//                     사람 몫 4단계(올린 주소, 받는 쪽 origin, 테마, 눈 확인)를 단계마다 확인받는다.
+//                     로컬 .html이고 --line(또는 표시 주석)이 있을 때만 그 파일을 고친다(처음 한 번 .bak).
+//                     끝까지 확인되면 테마·강조색·주소를 ~/.ott/defaults.json에 저장한다. 입력 문제는 종료 상태 2.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseObj } from './obj.mjs';
@@ -20,11 +25,45 @@ import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } fr
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
 import { screenBrowser, screenStatic } from './screen-review.mjs';
+import { runEmbed } from './embed.mjs';
 import { PREVIEW_DIR, assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems } from './lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
 const dirArg = rest.find((a) => !a.startsWith('--'));
+const EMBED_OPTIONS = ['--html', '--line', '--values', '--finish', '--title'];
+
+// embed의 인자: [폴더] 와 값을 받는 옵션들. 결과 { dir, opts } 또는 { problem }
+function embedArgs(args) {
+  const opts = {};
+  let dir;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('--')) {
+      if (dir !== undefined) return { problem: `폴더는 하나만 적으세요('${a}').` };
+      dir = a;
+      continue;
+    }
+    if (a === '--check') {
+      opts.check = true;
+      continue;
+    }
+    if (!EMBED_OPTIONS.includes(a)) return { problem: `모르는 옵션이에요: ${a}.` };
+    const v = args[++i];
+    if (v === undefined) return { problem: `${a} 뒤에 값을 적으세요.` };
+    const key = a.slice(2);
+    if (key === 'line') {
+      if (!/^\d+$/.test(v)) return { problem: '--line은 줄 번호(1부터)여야 해요.' };
+      opts.line = Number(v);
+    } else if (key === 'values') {
+      try {
+        opts.values = JSON.parse(v);
+      } catch { /* 아래에서 알린다 */ }
+      if (!opts.values || typeof opts.values !== 'object' || Array.isArray(opts.values)) return { problem: '--values는 { "슬라이더 id": 값 } 꼴의 JSON이어야 해요.' };
+    } else opts[key] = v;
+  }
+  return { dir: path.resolve(dir ?? '.'), opts };
+}
 
 // 결과: { findings, config, model, exts }. withExtensions가 false면 ext/ 파일은 읽지 않는다
 // (spec은 ott-build가 ext/를 쓰기 전에도 돌기 때문이다).
@@ -172,7 +211,13 @@ function specCheck(dir) {
 const KNOWN_FLAGS = { spec: ['--check'], check: [], review: [], build: ['--preview'] };
 const unknown = [...flags].filter((f) => !(KNOWN_FLAGS[command] ?? []).includes(f));
 
-if (unknown.length && command in KNOWN_FLAGS) {
+if (command === 'embed') {
+  const { dir, opts, problem } = embedArgs(rest);
+  if (problem) {
+    console.error(`[오류] embed: ${problem} 아무것도 하지 않았어요.`);
+    process.exitCode = 2;
+  } else process.exitCode = await runEmbed(dir, opts);
+} else if (unknown.length && command in KNOWN_FLAGS) {
   console.error(`모르는 옵션이에요: ${unknown.join(', ')}. 아무것도 하지 않았어요.`);
   process.exitCode = 2;
 } else if (command === 'spec') {
@@ -189,6 +234,7 @@ if (unknown.length && command in KNOWN_FLAGS) {
   console.error('사용법: node core/ott.mjs check [프로젝트 폴더]');
   console.error('       node core/ott.mjs spec [--check] [프로젝트 폴더]');
   console.error('       node core/ott.mjs review [프로젝트 폴더]');
-  console.error('       node core/ott.mjs build [프로젝트 폴더]');
+  console.error('       node core/ott.mjs build [--preview] [프로젝트 폴더]');
+  console.error('       node core/ott.mjs embed [프로젝트 폴더] [--check] [--html <파일|주소>] [--line <줄>] [--values <JSON>] [--finish <id>] [--title <글>]');
   process.exitCode = 2;
 }

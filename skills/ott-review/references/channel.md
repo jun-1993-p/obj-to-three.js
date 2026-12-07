@@ -58,6 +58,8 @@
         allow="fullscreen" style="width:100%;min-height:600px;border:0"></iframe>
 ```
 
+`origin=`과 테마를 채운 iframe 코드와 받는 예시 스크립트는 붙이기 마법사(`node core/ott.mjs embed`, `ott-embed` 스킬)가 써 준다.
+
 ## 보낼 곳
 
 - iframe 안이면 `origin=`의 origin으로만 보낸다. 없거나 origin 꼴이 아니면(`*` 포함) 아무 데도 보내지 않고, view 안에 `.ott-notice[data-ott-hint]` 안내를 계속 두며 콘솔에 한 번 경고한다. `'*'`로는 보내지 않는다.

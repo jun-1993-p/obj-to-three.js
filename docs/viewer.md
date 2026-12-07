@@ -12,7 +12,7 @@
 `node core/ott.mjs build [프로젝트 폴더]`가 `lib/`를 통째로 다시 만든다(`core/lib.mjs`).
 
 - 먼저 설정 검사를 돌리고, OBJ 해시(줄바꿈을 LF로 맞춘 sha256)가 `config.json`의 `model.hash`와 다르거나 없으면 아무것도 쓰지 않고 `ott-setup`을 안내한다.
-- 넣는 것: `core/`의 브라우저용 파일(`three.min.js`, `engine.js`, `viewer.js`), `model.js`(`window.OTT_MODEL`, 파서 버전, 좌표는 소수 둘째 자리로 반올림, 파츠별 꼭짓점과 면 인덱스), `config.js`(`window.OTT_CONFIG`), `ext/` 복사본, 화면 파일(`screen/`의 파일을 `lib/` 바로 아래로), `ott-build.json`(만들 때의 `core/` 해시, OBJ 해시, 파서 버전). Node 스크립트는 넣지 않는다.
+- 넣는 것: `core/`의 브라우저용 파일(`three.min.js`, `engine.js`, `viewer.js`), `model.js`(`window.OTT_MODEL`, 파서 버전, 좌표는 소수 둘째 자리로 반올림, 파츠별 꼭짓점과 면 인덱스), `config.js`(`window.OTT_CONFIG`), `ext/` 복사본, 화면 파일(`screen/`의 파일을 `lib/` 바로 아래로), `ott-build.json`(만들 때의 `core/` 해시, OBJ 해시, 파서 버전. `ott-review`가 모두 통과해 닫으면 리뷰 통과 표시 `review: { config: config.json 해시 }`를 더하고, `lib/`를 다시 만들면 사라진다. `ott-embed`와 `ott-ask`가 본다). Node 스크립트는 넣지 않는다.
 - `lib/index.html`은 `screen/index.html`의 `<!-- ott:core -->` 자리에 고정 코드·모델·설정·확장 `<script>`를 넣은 것이다. `screen/`이 없으면 기본 레이아웃(`core/screen-default/`)을 먼저 복사한다. 화면 파일과 연결 약속은 [screen.md](screen.md).
 - `model.js`가 5MB를 넘으면 알린다(막지는 않는다).
 - `check`와 `review`는 `ott-build.json`의 `core/` 해시가 지금 `core/`와 다르면 "다시 구현하세요" 알림을 낸다.

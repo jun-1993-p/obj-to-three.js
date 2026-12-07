@@ -239,3 +239,44 @@ export async function runProbe(dir, body, { size: [w, h] = [1280, 800], budget =
     site?.close();
   }
 }
+
+// ---- 스킬 흐름 ----
+
+// 프로젝트에 복사 설치한 스킬의 스크립트를 사용자가 하듯 돌린다(브라우저는 일부러 없앤다)
+export const NO_BROWSER = path.join(root, 'tests', 'no-such-browser.exe');
+export const skillsIn = (dir) => path.join(dir, '.claude', 'skills');
+export function runSkill(dir, name, script, args, env = {}) {
+  const r = spawnSync(process.execPath, [path.join(skillsIn(dir), name, 'scripts', script), ...args], {
+    encoding: 'utf8', cwd: dir, env: { ...process.env, OTT_BROWSER: NO_BROWSER, ...env },
+  });
+  return { status: r.status, out: r.stdout + r.stderr };
+}
+// spec.md 작업 목록의 줄들
+export const workItems = (dir) => fs.readFileSync(path.join(dir, 'spec.md'), 'utf8')
+  .split('## 10. 작업 목록')[1].split('## 11.')[0].split('\n').filter((l) => /^- \[[ x]\] /.test(l));
+
+// ott-build까지 마친 기본 탁자 프로젝트(리뷰 전). skills: 설치할 스킬
+export async function builtProject(skills = ['ott-setup', 'ott-spec', 'ott-build', 'ott-review']) {
+  const { writeManifest } = await import('../core/manifest.mjs');
+  const dir = project('sized-table', ({ cfg }) => {
+    cfg.instruction = '지시대로 조절';
+    cfg.layout = { from: 'skill', changes: [] };
+  });
+  writeManifest(path.join(dir, 'core'));
+  for (const s of skills) fs.cpSync(path.join(root, 'skills', s), path.join(skillsIn(dir), s), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'p.json'), '{}');
+  assert.equal(runSkill(dir, 'ott-spec', 'spec.mjs', ['write', dir, 'p.json']).status, 0);
+  assert.equal(runSkill(dir, 'ott-build', 'build.mjs', ['start', dir]).status, 0);
+  const n = workItems(dir).length;
+  for (let k = 1; k < n; k++) assert.equal(runSkill(dir, 'ott-build', 'build.mjs', ['tick', dir, String(k)]).status, 0);
+  assert.equal(ott('build', dir).status, 0);
+  assert.equal(runSkill(dir, 'ott-build', 'build.mjs', ['tick', dir, String(n)]).status, 0);
+  return dir;
+}
+
+// ott-review까지 통과한 프로젝트
+export async function reviewedProject(skills) {
+  const dir = await builtProject(skills);
+  for (const cmd of ['start', 'run', 'finish']) assert.equal(runSkill(dir, 'ott-review', 'review.mjs', [cmd, dir]).status, 0, cmd);
+  return dir;
+}

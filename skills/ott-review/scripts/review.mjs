@@ -9,7 +9,8 @@
 //                          브라우저가 없으면 화면 항목에 (확인 못 함: 브라우저 없음). 최대 4번(처음 + 고친 뒤 3번).
 //       fail <번호> <이유>      AI가 판정한 실패(스크린샷 깨짐 등): 체크를 풀고 (리뷰 실패: 이유).
 //       mismatch <번호> <이유>  spec.md 자체의 문제: 체크를 풀고 (어긋남: 이유). ott-plan으로 보낸다.
-//       finish [사례.json]  리뷰를 닫는다. 모두 통과했고 확장 변형이 있으면 사례(case.md + transform.js + 색인 한 줄)를
+//       finish [사례.json]  리뷰를 닫는다. 모두 통과했으면 lib/ott-build.json에 리뷰 통과 표시를 적는다(ott-embed가 본다).
+//                          모두 통과했고 확장 변형이 있으면 사례(case.md + transform.js + 색인 한 줄)를
 //                          프로젝트 cases/와 전역 ~/.ott/cases/에 남긴다. 통과 못 했거나 확장 변형이 없으면 쓰지 않는다.
 // 이 스킬은 config.json·spec.md(체크·상태 표시 말고)·lib/model.js를 고치지 않는다. 리뷰 도중 바뀌면 run이 거절한다.
 import crypto from 'node:crypto';
@@ -52,7 +53,7 @@ async function loadCore() {
     ...(await imp('review.mjs')), ...(await imp('manifest.mjs')), ...(await imp('screen-review.mjs')), ...(await imp('home.mjs')),
     ...(await imp('work.mjs').catch(() => ({}))),
   };
-  if (typeof core.verifyWorkItem !== 'function') fail('core/가 이 스킬보다 오래됐어요. ott-setup으로 core/를 갱신하세요. 아무것도 하지 않았어요.');
+  if (typeof core.verifyWorkItem !== 'function' || typeof core.markReviewed !== 'function') fail('core/가 이 스킬보다 오래됐어요. ott-setup으로 core/를 갱신하세요. 아무것도 하지 않았어요.');
   return core;
 }
 
@@ -200,6 +201,7 @@ function start(core) {
     fail(`작업 ${ns.join(', ')}번에 (어긋남: ${MISMATCH_CONFIG})을 붙이고 체크를 풀었어요. ott-review는 config.json을 고치지 않아요.\n`
       + 'ott-build를 다시 부르면 블록으로 덮어써요. 블록이 틀렸으면 ott-plan을 다시 불러 주세요. 리뷰를 열지 않았어요.');
   }
+  core.clearReviewed(dir); // 다시 리뷰하는 동안에는 통과 표시가 없다(ott-embed가 기다린다)
   writeState({ runs: 0, guard: guardOf(core), last: null });
   console.log(`리뷰를 열었어요. 작업 ${plan.length}개. run으로 검사하세요(최대 ${MAX_RUNS}번).`);
   return 0;
@@ -371,6 +373,8 @@ function finish(core, file) {
   const files = transformFiles(config);
   const close = (msg) => {
     console.log(msg);
+    // 리뷰 통과 표시(lib/ott-build.json의 review): ott-embed가 시작할 때 본다
+    if (passed && core.markReviewed(dir)) console.log('리뷰 통과 표시를 lib/ott-build.json에 남겼어요(ott-embed가 봐요).');
     fs.rmSync(STATE, { force: true });
     if (file) fs.rmSync(path.resolve(dir, file), { force: true });
     const left = list.filter((it) => !it.done || it.status);

@@ -94,7 +94,10 @@ const finishName = (f) => (isObj(f) ? f.label ?? f.name ?? f.id ?? JSON.stringif
 
 // 작업 목록: 끝난 상태로 적고 만드는 방법은 적지 않는다. 순서는
 // 구간·파츠 → 슬라이더(하나당 한 항목) → 따라 바뀌는 치수·부착 관계 → 확장(있을 때만) → 마감·화면 → 검사기와 lib/.
-function workItems(config) {
+// 결과: [{ kind, ref?, text }]. kind는 항목이 무엇을 끝내는지(ott-build가 항목마다 무엇을 확인할지 고른다):
+// parts | bands | keep | builtins | slider(ref: 슬라이더 id) | follow(ref: id) | rule(ref: 번호) |
+// ext-transform(ref: extensions 번호) | ext-overlap(ref: 번호) | finishes | screen | lib
+export function workPlan(config) {
   const parts = Object.entries(isObj(config.parts) ? config.parts : {});
   const bands = Object.keys(isObj(config.bands) ? config.bands : {});
   const sliders = Object.entries(isObj(config.sliders) ? config.sliders : {});
@@ -105,34 +108,39 @@ function workItems(config) {
   const finishes = finishList(config);
   const kept = parts.filter(([, p]) => p?.keep);
   const out = [];
+  const add = (kind, text, ref) => out.push(ref === undefined ? { kind, text } : { kind, ref, text });
 
-  out.push(`파츠 ${parts.length}개(${listOf(parts.map(([n]) => n))})가 모델에 있고 역할 이름이 파츠 표와 같다.`);
-  if (bands.length) out.push(`늘이는 구간 ${bands.length}개(${listOf(bands)})가 설정대로 늘어난다.`);
-  if (kept.length) out.push(`형상 유지 파츠(${listOf(kept.map(([n, p]) => `${n}: ${p.keep}`))})가 슬라이더를 바꿔도 모양을 지킨다.`);
-  if (builtins.length) out.push(`내장 변형(${listOf(builtins.map((b) => `${b?.part}: ${b?.use}`))})이 걸려 있다.`);
+  add('parts', `파츠 ${parts.length}개(${listOf(parts.map(([n]) => n))})가 모델에 있고 역할 이름이 파츠 표와 같다.`);
+  if (bands.length) add('bands', `늘이는 구간 ${bands.length}개(${listOf(bands)})가 설정대로 늘어난다.`);
+  if (kept.length) add('keep', `형상 유지 파츠(${listOf(kept.map(([n, p]) => `${n}: ${p.keep}`))})가 슬라이더를 바꿔도 모양을 지킨다.`);
+  if (builtins.length) add('builtins', `내장 변형(${listOf(builtins.map((b) => `${b?.part}: ${b?.use}`))})이 걸려 있다.`);
 
   for (const [id, s] of sliders) {
     const lo = Number.isFinite(s.min) ? num(s.min) : '원본';
-    out.push(`슬라이더 ${quote(s.label)}(${id})가 ${lo}~${num(s.max)} mm에서 움직이고, 잰 치수가 슬라이더 값과 같다.`);
+    add('slider', `슬라이더 ${quote(s.label)}(${id})가 ${lo}~${num(s.max)} mm에서 움직이고, 잰 치수가 슬라이더 값과 같다.`, id);
   }
 
   for (const [id, f] of follows) {
-    out.push(`따라 바뀌는 치수 ${quote(f.label)}(${id})가 슬라이더를 따라 바뀐다${Number.isFinite(f.min) ? `(하한 ${num(f.min)} mm)` : ''}.`);
+    add('follow', `따라 바뀌는 치수 ${quote(f.label)}(${id})가 슬라이더를 따라 바뀐다${Number.isFinite(f.min) ? `(하한 ${num(f.min)} mm)` : ''}.`, id);
   }
-  rules.forEach((r) => out.push(`부착 관계 ${quote(ruleLabel(config, r))}가 모든 슬라이더 값에서 지켜진다.`));
+  rules.forEach((r, i) => add('rule', `부착 관계 ${quote(ruleLabel(config, r))}가 모든 슬라이더 값에서 지켜진다.`, i));
 
-  exts.forEach((e) => {
-    if (Array.isArray(e?.parts) && e.parts.length) out.push(`확장 변형 ${e.file}가 파츠 ${listOf(e.parts)}에 걸려 있다.`);
-    if (Array.isArray(e?.pairs) && e.pairs.length) out.push(`확장 검사 ${e.file}가 파츠 쌍 ${listOf(e.pairs.map((p) => p.join(' ↔ ')))}에 걸려 있다.`);
+  exts.forEach((e, i) => {
+    if (Array.isArray(e?.parts) && e.parts.length) add('ext-transform', `확장 변형 ${e.file}가 파츠 ${listOf(e.parts)}에 걸려 있다.`, i);
+    if (Array.isArray(e?.pairs) && e.pairs.length) add('ext-overlap', `확장 검사 ${e.file}가 파츠 쌍 ${listOf(e.pairs.map((p) => p.join(' ↔ ')))}에 걸려 있다.`, i);
   });
 
-  if (finishes.length) out.push(`마감 ${finishes.length}개(${listOf(finishes.map(finishName))})를 고를 수 있다.`);
-  out.push('화면 파일(screen/)이 화면 항목과 레이아웃대로 조절기를 보여 준다.');
-  out.push('검사기(node core/ott.mjs check)가 오류 0개로 통과하고 lib/가 만들어져 있다.');
+  if (finishes.length) add('finishes', `마감 ${finishes.length}개(${listOf(finishes.map(finishName))})를 고를 수 있다.`);
+  add('screen', '화면 파일(screen/)이 화면 항목과 레이아웃대로 조절기를 보여 준다.');
+  add('lib', '검사기(node core/ott.mjs check)가 오류 0개로 통과하고 lib/가 만들어져 있다.');
+  return out;
+}
+
+function workItems(config) {
   return [
     `체크는 항목이 끝난 것을 검사로 보인 직후에만 한다. 이어 갈 상태는 항목 끝에 (${STATUSES.join('|')}: 이유 한 줄) 하나로 붙이고, 통과하면 지운다.`,
     '',
-    ...out.map((t) => `- [ ] ${t}`),
+    ...workPlan(config).map((it) => `- [ ] ${it.text}`),
   ].join('\n');
 }
 
@@ -246,6 +254,7 @@ const GENERATORS = {
   '설정 블록': (config) => ['```json', JSON.stringify(config, null, 2), '```'].join('\n'),
 };
 const SECTIONS = Object.keys(GENERATORS);
+export const SPEC_SECTIONS = SECTIONS; // 절 제목(순서대로). AI 문장은 이 제목마다 넣는다.
 
 // config: 설정 JSON, model: 파싱한 OBJ(없으면 영향받는 파츠를 비운다),
 // prose: 절 제목 → AI 문장(기존 spec.md에서 읽은 것). '' 키는 첫 절 앞의 글.
@@ -331,12 +340,54 @@ export const STATUSES = ['멈춤', '리뷰 실패', '확인 못 함', '어긋남
 export function readWorkList(md) {
   const out = [];
   for (const line of parseSpec(md).blocks['작업 목록'] ?? []) {
-    const m = line.match(/^- \[([ xX])\] (.*?)\s*$/);
-    if (!m) continue;
-    const item = { n: out.length + 1, done: m[1] !== ' ', text: m[2] };
-    const s = m[2].match(/^(.*) \(([^():]+): (.*)\)$/);
-    if (s) Object.assign(item, { text: s[1], status: { kind: s[2].trim(), reason: s[3].trim() } });
-    out.push(item);
+    const m = line.match(WORK_LINE);
+    if (m) out.push({ n: out.length + 1, done: m[1] !== ' ', ...splitStatus(m[2]) });
   }
   return out;
+}
+
+const WORK_LINE = /^- \[([ xX])\] (.*?)\s*$/;
+
+// 항목 글 → { text, status?: { kind, reason } }
+function splitStatus(t) {
+  const s = t.match(/^(.*) \(([^():]+): (.*)\)$/);
+  return s ? { text: s[1], status: { kind: s[2].trim(), reason: s[3].trim() } } : { text: t };
+}
+
+// 작업 목록의 n번째 항목(1부터)을 바꾼 spec.md. done: 체크 여부(생략하면 그대로), status: { kind, reason }·null(지움)·생략(그대로).
+// 항목 글은 바꾸지 않는다. 그 밖의 줄은 그대로 둔다. 없는 번호면 null.
+export function markWorkItem(md, n, { done, status } = {}) {
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  let inList = false;
+  let k = 0;
+  let cur = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const h = line.match(/^## (?:\d+\. )?(.+?)\s*$/);
+    if (h && SECTIONS.includes(h[1])) cur = h[1];
+    if (line.trim() === START) { inList = cur === '작업 목록'; continue; }
+    if (line.trim() === END) { inList = false; continue; }
+    if (!inList) continue;
+    const m = line.match(WORK_LINE);
+    if (!m || ++k !== n) continue;
+    const { text, status: old = null } = splitStatus(m[2]);
+    const keep = status === undefined ? old : status;
+    const tick = done === undefined ? m[1] !== ' ' : done;
+    lines[i] = `- [${tick ? 'x' : ' '}] ${text}${keep ? ` (${keep.kind}: ${String(keep.reason).replace(/\s+/g, ' ').trim()})` : ''}`;
+    return lines.join('\n');
+  }
+  return null;
+}
+
+// 새로 만든 spec.md(newMd)에 옛 spec.md(oldMd)의 체크와 상태 표시를 옮긴다: 글이 같은 항목만.
+// 설정이 바뀌어 글이 달라진 항목은 비어 있는 채로 남는다(다시 확인해야 한다).
+export function carryWorkMarks(oldMd, newMd) {
+  const old = new Map();
+  for (const it of readWorkList(oldMd)) if (!old.has(it.text)) old.set(it.text, it);
+  let md = newMd;
+  for (const it of readWorkList(newMd)) {
+    const was = old.get(it.text);
+    if (was) md = markWorkItem(md, it.n, { done: was.done, status: was.status ?? null });
+  }
+  return md;
 }

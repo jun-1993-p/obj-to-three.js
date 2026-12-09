@@ -89,24 +89,6 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 - 테마는 `:root[data-ott-theme="dark"]`, 강조색은 CSS 변수 `--ott-accent`로 받는다. 고정 코드가 iframe 주소 인자(`#theme=`, `#accent=`)로 화면 스크립트보다 먼저 채운다([channel.md](channel.md)).
 - 값을 내보내는 것은 `share()`·`submit()`뿐이다. `ready`·`change`는 고정 코드가 알아서 보낸다.
 
-## 화면 상수(`screen/consts.js`)
-
-화면 코드에 박히는 리터럴(버튼 선택지 값과 개수, 시작값, 색, 문구 등)은 처음부터 `screen/consts.js`에 떼어 둔다. `ott-edit`이 코드를 건드리지 않고 이 값만 고친다. 값은 이 파일 한 곳에만 있다: `ott-plan`은 읽기만 하고(계획과 부딪히면 사람에게 물어 `layout.changes`에 적는다), `ott-build`·`ott-review`는 이미 있는 값을 명세가 바꾸라고 하지 않으면 그대로 둔다(사람이 `ott-edit`으로 고친 값이다).
-
-```js
-SCREEN_CONSTS = {
-  "thickness": [15, 18, 24],
-  "accentColor": "#2b5fb4"
-};
-```
-
-- 파일 내용은 `SCREEN_CONSTS = { ... };` 한 문장이고, 중괄호 안은 JSON(리터럴만, 키는 큰따옴표)이다. 주석이나 다른 문장을 두지 않는다. 화면이 `file://`에서도 열려야 해서 JSON 파일을 불러오지 않는다.
-- `screen/index.html`이 `screen.js`보다 먼저 `<script src="consts.js"></script>`로 읽고, `screen.js`는 `SCREEN_CONSTS`를 읽기만 한다(바꾸지 않는다).
-- `config.json`에 이미 있는 값(슬라이더 이름·바깥 범위·간격, 마감 이름·색)은 두지 않는다. 같은 값이 두 곳에 있으면 어긋난다. 화면은 그 값을 `ott.state()`에서 읽는다.
-- 슬라이더 id를 키로 한 숫자 목록은 그 슬라이더의 선택지(mm)로 보고, 바깥 범위 안이어야 한다(두께 슬라이더처럼 `min`·`max`를 생략했으면 원본 치수).
-- 기본 레이아웃에는 빈 `SCREEN_CONSTS = {};`와 읽는 자리가 있다.
-- `build`와 `review`가 이 파일을 본다: 모양이 틀리거나 선택지가 바깥 범위 밖이면 `[오류]`(`build`는 `lib/`를 만들지 않는다). 파일이 없으면 보지 않는다.
-
 ## `review`의 화면 검사
 
 `node core/ott.mjs review`가 위 약속을 본다(`core/screen-review.mjs`).

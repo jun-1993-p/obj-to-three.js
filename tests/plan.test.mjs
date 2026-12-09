@@ -69,33 +69,6 @@ const guess = () => ({
   },
 });
 
-test('화면 상수: facts가 screen/consts.js 값과 지금 설정과 부딪히는 선택지를 알리고, merge 뒤에도 부딪힘을 알린다(고치지 않는다)', () => {
-  const dir = newProject();
-  writeJson(dir, 'guess.json', guess());
-  assert.equal(plan(dir, 'merge', dir, 'guess.json').status, 0);
-  fs.mkdirSync(path.join(dir, 'screen'));
-  const constsText = 'SCREEN_CONSTS = { "height": [700, 900, 1100], "start": { "label": "기본" } };\n';
-  fs.writeFileSync(path.join(dir, 'screen', 'consts.js'), constsText);
-
-  const f = JSON.parse(plan(dir, 'facts', dir).stdout);
-  assert.deepEqual(f.screenConsts.values, { height: [700, 900, 1100], start: { label: '기본' } });
-  assert.deepEqual(f.screenConsts.clash, []);
-
-  const g = guess();
-  g.sliders.height.max = 1000; // 선택지 1100이 범위 밖이 된다
-  writeJson(dir, 'guess.json', g);
-  const r = plan(dir, 'merge', dir, 'guess.json');
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /\[알림\] 화면 상수.*height.*1100/);
-  assert.equal(JSON.parse(plan(dir, 'facts', dir).stdout).screenConsts.clash.length, 1);
-  assert.equal(fs.readFileSync(path.join(dir, 'screen', 'consts.js'), 'utf8'), constsText);
-});
-
-test('화면 상수: screen/consts.js가 없으면 facts의 screenConsts는 null이다', () => {
-  const dir = newProject();
-  assert.equal(JSON.parse(plan(dir, 'facts', dir).stdout).screenConsts, null);
-});
-
 test('merge: 추측을 config.json에 쓰고 item·model.obj·model.hash는 그대로 두며 check를 통과한다', () => {
   const dir = newProject();
   const setupCfg = readJson(dir, 'config.json');

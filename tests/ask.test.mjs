@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { builtProject, filesUnder, planDone, project, reviewedProject, root, runSkill, skillsIn, tmp } from './helpers.mjs';
 
-const ALL = ['ott-ask', 'ott-build', 'ott-edit', 'ott-embed', 'ott-plan', 'ott-review', 'ott-setup', 'ott-spec'];
+const ALL = ['ott-ask', 'ott-build', 'ott-embed', 'ott-plan', 'ott-review', 'ott-setup', 'ott-spec'];
 const install = (dir, names = ['ott-ask']) => {
   for (const s of names) fs.cpSync(path.join(root, 'skills', s), path.join(skillsIn(dir), s), { recursive: true });
   return dir;
@@ -25,7 +25,7 @@ const snapshot = (dir) => Object.fromEntries(filesUnder(dir).map((f) => [f, fs.r
 test('셋업 전이면 ott-setup을 먼저 권하고, 흐름 지도에 지금 단계가 없다', () => {
   const r = ask(install(tmp('ott-ask-')));
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /^흐름: ott-setup → ott-plan → ott-spec → ott-build → ott-review → \(ott-edit\) → ott-embed$/m);
+  assert.match(r.out, /^흐름: ott-setup → ott-plan → ott-spec → ott-build → ott-review → ott-embed$/m);
   assert.match(r.out, /^지금: 셋업 전$/m);
   assert.equal(next(r.out), 'ott-setup');
 });

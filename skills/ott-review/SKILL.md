@@ -1,6 +1,6 @@
 ---
 name: ott-review
-description: OBJ 조절기의 코드 리뷰 단계. ott-build가 만든 조절기를 spec.md 기준으로 다시 검사하고, 어긋난 ext/·screen/을 고쳐 최대 3번 다시 검사한 뒤 결과를 대화로 보고한다. 통과했고 확장 변형이 있으면 사례를 남긴다. ott-build·ott-edit이 끝나며 이어 부르거나 사용자가 ott-review를 부를 때만 쓴다(스스로 고르지 않는다).
+description: OBJ 조절기의 코드 리뷰 단계. ott-build가 만든 조절기를 spec.md 기준으로 다시 검사하고, 어긋난 ext/·screen/을 고쳐 최대 3번 다시 검사한 뒤 결과를 대화로 보고한다. 통과했고 확장 변형이 있으면 사례를 남긴다. ott-build가 끝나며 이어 부르거나 사용자가 ott-review를 부를 때만 쓴다(스스로 고르지 않는다).
 disable-model-invocation: true
 ---
 
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 ## 고치는 범위
 
-고치는 곳은 `ext/`(확장 변형·확장 검사 파일)와 `screen/`(화면 파일)뿐이다. 둘 다 `spec.md`에 적힌 내용 안에서만 고친다. `lib/`는 `run`이 다시 조립한다. `screen/consts.js`(화면 상수)에 이미 있는 값은 사람이 `ott-edit`으로 고친 값일 수 있어 명세가 바꾸라고 하지 않으면 그대로 둔다. 값이 틀렸으면(선택지가 범위 밖 등) 고치지 말고 보고한다.
+고치는 곳은 `ext/`(확장 변형·확장 검사 파일)와 `screen/`(화면 파일)뿐이다. 둘 다 `spec.md`에 적힌 내용 안에서만 고친다. `lib/`는 `run`이 다시 조립한다.
 
 `config.json`·`spec.md`·`lib/model.js`는 손대지 않는다: `run`이 리뷰를 연 뒤 바뀐 것을 찾으면 검사를 거절한다. 체크와 상태 표시는 스크립트만 쓴다. `core/`는 `start`가 원본으로 복원한다.
 

@@ -6,7 +6,6 @@
 //       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
 //       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교, 화면 검사
 //                     (screen-review.mjs: 정적 검사는 알림, 브라우저가 있으면 lib/를 열어 통과·실패·확인 못 함),
-//                     화면 상수 파일(screen-consts.mjs: screen/consts.js의 모양과 선택지 범위, 틀리면 오류. build도 본다).
 //                     오류(화면 실패 포함)가 있으면 종료 상태 1.
 //       build         설정 검사를 통과하고 OBJ 해시가 config.json(model.hash)과 같으면 lib/를 만든다(lib.mjs).
 //                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 screen/으로 복사한다
@@ -27,7 +26,6 @@ import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } fr
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
 import { screenBrowser, screenStatic } from './screen-review.mjs';
-import { screenConstsProblems } from './screen-consts.mjs';
 import { runEmbed } from './embed.mjs';
 import { PREVIEW_DIR, assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems, screenSource } from './lib.mjs';
 
@@ -123,7 +121,7 @@ function build(dir, preview = false) {
       screenDir = src.dir;
       out.push(...src.notes);
     } else out.push(...ensureScreen(dir));
-    out.push(...screenProblems(dir, screenDir), ...screenConstsProblems(screenDir, config));
+    out.push(...screenProblems(dir, screenDir));
   }
   if (out.some((f) => f.level === '오류')) {
     report(out);
@@ -149,7 +147,7 @@ async function reviewCmd(dir) {
     for (const line of r.points) console.log(line);
     out.push(...r.findings);
   }
-  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir), ...screenStatic(dir), ...screenConstsProblems(path.join(dir, 'screen'), config));
+  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir), ...screenStatic(dir));
   const screen = await screenBrowser(dir, { config, model, exts: exts ?? {}, configOk });
   for (const it of screen.items) console.log(`화면 ${it.name}: ${it.status}${it.why ? `(${it.why})` : ''}`);
   for (const s of screen.shots) console.log(`스크린샷 ${s.label}: ${s.file}`);

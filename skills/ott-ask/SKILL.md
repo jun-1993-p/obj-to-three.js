@@ -16,7 +16,7 @@ node <스킬>/scripts/ask.mjs .
 
 출력은 세 줄과 덧붙임이다.
 
-- `흐름:` 전체 지도. 지금 단계가 `[ ]`로 표시된다. 괄호 친 `(ott-edit)`는 구현한 뒤 화면 상수만 고칠 때 쓰는 곁가지다.
+- `흐름:` 전체 지도. 지금 단계가 `[ ]`로 표시된다.
 - `지금:` 지금 단계.
 - `다음:` 부를 스킬과 이유. 그 아래 줄은 미정 목록이나 작업 목록의 상태 표시다.
 
@@ -39,7 +39,6 @@ node <스킬>/scripts/ask.mjs .
 | `ott-spec` | 구현 명세 `spec.md`(표, 작업 목록, 설정 블록) | 완료 관문을 통과한 `config.json` |
 | `ott-build` | 작업 목록을 순서대로 끝내고 `lib/`를 만든다. 끝나면 `ott-review`로 이어 간다 | `spec.md` |
 | `ott-review` | `spec.md` 기준으로 다시 검사하고 `ext/`·`screen/`을 고친다. 통과하면 리뷰 통과 표시 | 끝난 작업 목록, `lib/` |
-| `ott-edit` | 구현한 뒤 코드를 건드리지 않고 화면 상수(`screen/consts.js`)만 고친 뒤 `ott-review`로 이어 간다(곁가지) | `lib/`(`ott-build`를 마침) |
 | `ott-embed` | 기존 HTML에 iframe으로 붙인다(마법사 4단계) | 리뷰 통과 표시 |
 
 ## 끝

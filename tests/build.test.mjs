@@ -16,7 +16,7 @@ test('build: lib/에 브라우저 파일·model.js·config.js·기록이 생기�
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /lib\/를 만들었어요/);
   const files = filesUnder(path.join(dir, 'lib')).sort();
-  assert.deepEqual(files, ['config.js', 'consts.js', 'engine.js', 'index.html', 'model.js', 'ott-build.json', 'screen.css', 'screen.js', 'three.min.js', 'viewer.js']);
+  assert.deepEqual(files, ['config.js', 'engine.js', 'index.html', 'model.js', 'ott-build.json', 'screen.css', 'screen.js', 'three.min.js', 'viewer.js']);
   for (const f of files) {
     const text = fs.readFileSync(path.join(dir, 'lib', f), 'utf8');
     assert.doesNotMatch(text, /^#!|\bimport\s.*\bfrom\s+['"]|require\(['"]node:/m, `${f}에 Node 스크립트 흔적`);

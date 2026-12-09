@@ -4,7 +4,7 @@
 
 **Blocked by:** 없음
 
-**Status:** resolved
+**Status:** wontfix
 
 ## 약속
 
@@ -27,3 +27,7 @@
 - 결과 문장의 path는 `screen/consts.js`, 선택지 문제는 `screen/consts.js#/<키>`.
 - 기본 레이아웃: `core/screen-default/consts.js`(`SCREEN_CONSTS = {};`)와 `index.html`의 `<script src="consts.js">`(화면 스크립트 앞).
 - 시험: `tests/screen-consts.test.mjs`.
+
+## 없앰(2026-12-09)
+
+`ott-edit`을 없애면서(26) 화면 리터럴을 따로 떼어 둘 까닭이 사라졌다. 화면 값은 `screen.js`에 그대로 두고, 바꾸려면 `ott-plan`의 `layout.changes` → `ott-spec` → `ott-build`로 간다. `core/screen-consts.mjs`, 기본 레이아웃의 `consts.js`와 읽는 자리, `docs/screen.md`의 "화면 상수" 절, build·review의 검사, 시험을 모두 지웠다(main에 합치기 전이라 약속 번호는 그대로).

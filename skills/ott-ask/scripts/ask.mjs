@@ -6,9 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const FLOW = ['ott-setup', 'ott-plan', 'ott-spec', 'ott-build', 'ott-review', 'ott-edit', 'ott-embed'];
-// 곁가지: 흐름 지도에 괄호로 보이고 지금 단계가 되지 않는다(구현 뒤 리터럴만 고칠 때 사람이 부른다)
-const SIDE = ['ott-edit'];
+const FLOW = ['ott-setup', 'ott-plan', 'ott-spec', 'ott-build', 'ott-review', 'ott-embed'];
 const dir = path.resolve(process.argv[2] ?? '.');
 const has = (rel) => fs.existsSync(path.join(dir, rel));
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -83,7 +81,7 @@ async function where() {
 }
 
 const r = await where();
-const map = FLOW.map((s) => (SIDE.includes(s) ? `(${s})` : s === r.stage ? `[${s}]` : s)).join(' → ');
+const map = FLOW.map((s) => (s === r.stage ? `[${s}]` : s)).join(' → ');
 console.log(`흐름: ${map}`);
 console.log(`지금: ${r.stage ?? '셋업 전'}`);
 console.log(`다음: ${r.next} — ${r.why}`);

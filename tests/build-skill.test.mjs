@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ott, project, root } from './helpers.mjs';
+import { ott, planDone, project, root } from './helpers.mjs';
 
 const skills = (dir) => path.join(dir, '.claude', 'skills');
 
@@ -16,6 +16,7 @@ function newProject(edit, { withReview = false, fixture = 'sized-table' } = {}) 
     cfg.instruction = '지시대로 조절';
     cfg.layout = { from: 'skill', changes: [] };
     edit?.(cfg, files);
+    planDone(cfg);
   });
   for (const s of ['ott-spec', 'ott-build']) fs.cpSync(path.join(root, 'skills', s), path.join(skills(dir), s), { recursive: true });
   if (withReview) {

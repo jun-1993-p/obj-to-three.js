@@ -5,12 +5,14 @@
 //       spec          config.json에서 spec.md(구현 명세)의 표·작업 목록·설정 블록을 만든다. AI 문장은 남기고 체크는 비운다.
 //       spec --check  spec.md의 설정 블록과 config.json이 다른 곳과 작업 목록 상태를 알린다. 아무것도 고치지 않는다.
 //       review        설정 검사, 슬라이더 세 점의 값·형상 점검(review.mjs), core/MANIFEST 해시 비교, 화면 검사
-//                     (screen-review.mjs: 정적 검사는 알림, 브라우저가 있으면 lib/를 열어 통과·실패·확인 못 함).
+//                     (screen-review.mjs: 정적 검사는 알림, 브라우저가 있으면 lib/를 열어 통과·실패·확인 못 함),
+//                     화면 상수 파일(screen-consts.mjs: screen/consts.js의 모양과 선택지 범위, 틀리면 오류. build도 본다).
 //                     오류(화면 실패 포함)가 있으면 종료 상태 1.
 //       build         설정 검사를 통과하고 OBJ 해시가 config.json(model.hash)과 같으면 lib/를 만든다(lib.mjs).
-//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 복사한다
+//                     다르면 아무것도 쓰지 않고 ott-setup을 안내한다. screen/이 없으면 기본 레이아웃을 screen/으로 복사한다
 //                     (전역 ~/.ott/screen/이 있고 약속 번호가 같으면 그것, 아니면 core/screen-default/).
 //       build --preview  같은 조립을 lib/ 대신 plan-preview/에 한다(ott-plan이 레이아웃을 정할 때 연다).
+//                     screen/이 없어도 복사하지 않고 기본 레이아웃을 그대로 조립한다(화면 파일은 ott-build만 만든다).
 //       embed [--check] [--html <파일|주소>] [--line <줄>] [--values <JSON>] [--finish <id>] [--title <글>]
 //                     붙이기 마법사(embed.mjs). --check면 시작 검사와 붙일 곳만 보고 묻지 않는다. 리뷰 통과 표시가 없으면 ott-review를 안내하고 멈춘다(종료 상태 1).
 //                     사람 몫 4단계(올린 주소, 받는 쪽 origin, 테마, 눈 확인)를 단계마다 확인받는다.
@@ -25,8 +27,9 @@ import { STATUSES, jsonDiff, readBlock, readProse, readWorkList, renderSpec } fr
 import { reviewValues } from './review.mjs';
 import { checkManifest } from './manifest.mjs';
 import { screenBrowser, screenStatic } from './screen-review.mjs';
+import { screenConstsProblems } from './screen-consts.mjs';
 import { runEmbed } from './embed.mjs';
-import { PREVIEW_DIR, assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems } from './lib.mjs';
+import { PREVIEW_DIR, assembleLib, checkBuildRecord, ensureScreen, objHashProblem, screenProblems, screenSource } from './lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
@@ -111,14 +114,23 @@ function build(dir, preview = false) {
     const problem = objHashProblem(dir, config);
     if (problem) out.push(problem);
   }
-  // 화면 파일: 없으면 기본 레이아웃을 복사하고, lib/로 조립될 수 있는지 본다
-  if (!out.some((f) => f.level === '오류')) out.push(...ensureScreen(dir), ...screenProblems(dir));
+  // 화면 파일: lib/면 없을 때 기본 레이아웃을 screen/으로 복사한다(ott-build의 몫). 미리보기는 복사하지 않고
+  // 프로젝트 screen/ 또는 기본 레이아웃을 그대로 쓴다(ott-plan은 화면 파일을 만들지 않는다). 그다음 조립될 수 있는지 본다.
+  let screenDir = path.join(dir, 'screen');
+  if (!out.some((f) => f.level === '오류')) {
+    if (preview) {
+      const src = screenSource(dir);
+      screenDir = src.dir;
+      out.push(...src.notes);
+    } else out.push(...ensureScreen(dir));
+    out.push(...screenProblems(dir, screenDir), ...screenConstsProblems(screenDir, config));
+  }
   if (out.some((f) => f.level === '오류')) {
     report(out);
     console.log(`오류 때문에 ${target}/를 만들지 않았어요.`);
     return 1;
   }
-  out.push(...assembleLib(dir, config, model, target));
+  out.push(...assembleLib(dir, config, model, target, screenDir));
   const errors = report(out);
   console.log(preview ? `미리보기를 만들었어요: ${path.join(dir, target, 'index.html')}` : 'lib/를 만들었어요.');
   return errors;
@@ -137,7 +149,7 @@ async function reviewCmd(dir) {
     for (const line of r.points) console.log(line);
     out.push(...r.findings);
   }
-  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir), ...screenStatic(dir));
+  out.push(...checkManifest(path.join(dir, 'core')), ...checkBuildRecord(dir), ...screenStatic(dir), ...screenConstsProblems(path.join(dir, 'screen'), config));
   const screen = await screenBrowser(dir, { config, model, exts: exts ?? {}, configOk });
   for (const it of screen.items) console.log(`화면 ${it.name}: ${it.status}${it.why ? `(${it.why})` : ''}`);
   for (const s of screen.shots) console.log(`스크린샷 ${s.label}: ${s.file}`);

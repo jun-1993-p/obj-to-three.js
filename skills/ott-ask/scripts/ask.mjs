@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const FLOW = ['ott-setup', 'ott-plan', 'ott-attr-edit', 'ott-spec', 'ott-build', 'ott-review', 'ott-embed'];
+const FLOW = ['ott-setup', 'ott-plan', 'ott-spec', 'ott-build', 'ott-review', 'ott-edit', 'ott-embed'];
+// 곁가지: 흐름 지도에 괄호로 보이고 지금 단계가 되지 않는다(구현 뒤 리터럴만 고칠 때 사람이 부른다)
+const SIDE = ['ott-edit'];
 const dir = path.resolve(process.argv[2] ?? '.');
 const has = (rel) => fs.existsSync(path.join(dir, rel));
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -28,24 +30,26 @@ async function where() {
   const open = isObj(config.marks) ? Object.entries(config.marks).filter(([, m]) => isObj(m) && m.open !== undefined) : [];
   if (open.length) {
     return {
-      stage: 'ott-plan', next: 'ott-attr-edit',
-      why: `미정이 ${open.length}개 남았어요. 3D를 보며 한 번에 답하려면 ott-attr-edit, 대화로 답하려면 ott-plan을 다시 불러요.`,
+      stage: 'ott-plan', next: 'ott-plan',
+      why: `미정이 ${open.length}개 남았어요. ott-plan을 다시 불러 답하고 완료 관문을 통과해요.`,
       notes: open.map(([p, m]) => `미정 ${p}: ${m.open}`),
     };
   }
-  if (!has('spec.md')) return { stage: 'ott-spec', next: 'ott-spec', why: '구현 명세(spec.md) 전이에요.' };
 
   let core;
   try {
     const imp = (f) => import(pathToFileURL(path.join(dir, 'core', f)).href);
-    core = { ...(await imp('spec.mjs')), ...(await imp('lib.mjs')) };
+    core = { ...(await imp('spec.mjs')), ...(await imp('lib.mjs')), ...(await imp('plan-gate.mjs')) };
   } catch {
     core = {};
   }
-  const needed = ['readWorkList', 'readBlock', 'jsonDiff', 'reviewMarkProblem'];
+  const needed = ['readWorkList', 'readBlock', 'jsonDiff', 'reviewMarkProblem', 'planDoneProblem'];
   if (needed.some((f) => typeof core[f] !== 'function')) {
     return { stage: null, next: 'ott-setup', why: 'core/가 이 스킬보다 오래됐거나 망가졌어요. ott-setup으로 core/를 갱신해요.' };
   }
+  const undone = core.planDoneProblem(config);
+  if (undone) return { stage: 'ott-plan', next: 'ott-plan', why: `${undone} ott-plan을 다시 불러 남은 질문에 답하고 완료 관문을 통과해요.` };
+  if (!has('spec.md')) return { stage: 'ott-spec', next: 'ott-spec', why: '구현 명세(spec.md) 전이에요.' };
   const md = fs.readFileSync(path.join(dir, 'spec.md'), 'utf8');
   const block = core.readBlock(md);
   if (block.error) return { stage: 'ott-spec', next: 'ott-spec', why: `spec.md를 읽을 수 없어요(${block.error}). ott-spec으로 다시 써요.` };
@@ -79,10 +83,7 @@ async function where() {
 }
 
 const r = await where();
-const map = FLOW.map((s) => {
-  const label = s === 'ott-attr-edit' ? `(${s})` : s;
-  return s === r.stage ? `[${label}]` : label;
-}).join(' → ');
+const map = FLOW.map((s) => (SIDE.includes(s) ? `(${s})` : s === r.stage ? `[${s}]` : s)).join(' → ');
 console.log(`흐름: ${map}`);
 console.log(`지금: ${r.stage ?? '셋업 전'}`);
 console.log(`다음: ${r.next} — ${r.why}`);

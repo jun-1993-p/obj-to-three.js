@@ -3,13 +3,17 @@
 // 명령: facts               OBJ·config.json·spec.md에서 계획에 쓸 사실을 JSON으로 알린다. 아무것도 쓰지 않는다.
 //       merge <추측.json>    AI의 추측을 config.json에 쓴다. 사람이 정한 값(marks의 user)은 옛 값을 지키고,
 //                            item과 model.obj·model.hash(ott-setup 몫)는 건드리지 않는다. 끝에 check를 돌린다.
-//       answer <답.json>     카드 답을 반영한다: 답한 경로만 marks에서 open → user({ q, a }). 끝에 check를 돌린다.
-//       cards                미정 카드 페이지(plan-cards.html)를 굽는다. 미정이 없으면 만들지 않는다.
-//       preview              레이아웃 예시 화면을 굽는다: screen/이 없으면 기본 레이아웃(전역 → 스킬 기본값)을 복사하고
-//                            plan-preview/에 조립한다(core/ott.mjs build --preview). lib/는 건드리지 않는다.
+//                            추측의 plan은 lines(지시 줄마다 반영한 곳)만 쓴다. 끝에 check와 부수 효과 표를 찍는다.
+//       answer <답.json>     답을 반영한다: 답한 경로만 marks에서 open → user({ q, a }). 끝에 check와 부수 효과 표를 찍는다.
+//       effects              부수 효과 표(파츠 × 슬라이더)와 사실 줄을 찍는다. 아무것도 쓰지 않는다.
+//       finish               완료 관문: 남은 것(미정, 사람의 답이 없는 필수 경로, 확인 안 한 표)을 나열하고 있으면 1.
+//                            없으면 plan.done(계획 몫 해시)을 쓴다. ott-spec은 이 표시가 맞아야 명세를 쓴다.
+//       preview              레이아웃 예시 화면을 plan-preview/에 굽는다(core/ott.mjs build --preview): 프로젝트 screen/이
+//                            있으면 그것, 없으면 기본 레이아웃(전역 → 스킬 기본값)을 복사 없이 조립한다. screen/·lib/는 쓰지 않는다.
+// 이 스크립트는 config.json과 임시 파일(plan-*)만 쓴다. 코드(screen/, ext/, lib/, core/)를 만들고 고치는 것은 ott-build의 몫이다.
 //       layout <레이아웃.json>  { layout, screen? }만 config.json에 쓴다(파츠·슬라이더는 그대로). 끝에 check를 돌린다.
 //       case <사례.json>     사례 선택을 cases와 marks(user)에 쓴다. 끝에 check를 돌린다.
-//       save-screen          프로젝트 screen/을 전역 ~/.ott/screen/으로 통째로 저장한다(사람이 저장하겠다고 할 때만).
+// 3D를 보며 미정에 답하고 이름·범위를 고치는 계획 페이지는 옆의 page.mjs(bake, apply)다.
 // 고정 코드는 프로젝트의 core/(ott-setup이 설치)를 불러 쓴다. 이 스크립트는 core/를 복사해 두지 않는다.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -45,7 +49,22 @@ async function loadCore() {
   return {
     ...(await imp('obj.mjs')), ...(await imp('spec.mjs')), ...(await imp('analyze.mjs')),
     ...(await imp('home.mjs')), ...(await imp('lib.mjs')), EXTENSION_CONTRACT: (await imp('engine.mjs')).EXTENSION_CONTRACT, CASE_CHOICES: (await imp('config-check.mjs')).CASE_CHOICES,
+    ...(await imp('effects.mjs')), ...(await imp('plan-gate.mjs')),
   };
+}
+
+// 부수 효과 표와 사실 줄을 찍는다(판정 없음). 계획 단계라 확장 변형(ext/)은 넣지 않는다.
+// check가 오류를 내는 설정에서는 엔진이 던질 수 있어 그때는 재지 못했다고만 알린다.
+async function showEffects() {
+  const core = await loadCore();
+  const config = readConfig();
+  const model = readModel(core, config);
+  try {
+    for (const line of core.formatEffects(core.sideEffects(config, model), config)) console.log(line);
+  } catch (e) {
+    console.log(`부수 효과: 설정 오류 때문에 재지 못했어요(${e.message}). 위 오류부터 고치세요.`);
+  }
+  return 0;
 }
 
 function readConfig() {
@@ -291,27 +310,6 @@ async function caseCmd() {
   return runCheck();
 }
 
-// 프로젝트 screen/을 전역 기본 레이아웃(~/.ott/screen/)으로 저장한다. 옛 전역 화면은 통째로 바뀐다.
-// 다른 프로젝트에서 쓸 수 없는 화면(index.html·ott:core 자리·약속 번호)은 저장하지 않는다.
-async function saveScreen() {
-  const core = await loadCore();
-  const screen = path.join(dir, 'screen');
-  if (!fs.existsSync(screen)) fail('screen/이 없어요. preview로 레이아웃을 먼저 정하세요. 아무것도 하지 않았어요.');
-  let problem;
-  try {
-    problem = core.screenUnusable(screen, core.coreContract(path.join(dir, 'core')));
-  } catch (e) {
-    fail(`${e.message} 아무것도 하지 않았어요.`);
-  }
-  if (problem) fail(`screen/을 다른 프로젝트에서 쓸 수 없어 저장하지 않았어요: ${problem}.`);
-  const target = path.join(core.ottHome(), 'screen');
-  fs.rmSync(target, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.cpSync(screen, target, { recursive: true });
-  console.log(`screen/을 전역 기본 레이아웃(${target})으로 저장했어요. 다음 프로젝트부터 이것으로 시작해요(이미 있는 프로젝트는 그대로예요).`);
-  return 0;
-}
-
 // 사람이 정한 경로: marks에서 user인 것
 const userPaths = (config) => Object.entries(marksOf(config)).filter(([, m]) => isObj(m) && m.user !== undefined).map(([p]) => p);
 
@@ -327,6 +325,13 @@ function mergeGuess(old, guess) {
     if (k === 'item' || k === 'marks') continue;
     if (OWN_KEYS.includes(k)) {
       skipped.push(k);
+      continue;
+    }
+    // 계획 기록은 지시 줄(lines)만 추측이 쓴다. 확인한 지문(effects)과 완료 표시(done)는 answer·finish만 쓴다.
+    if (k === 'plan') {
+      out.plan = { ...(isObj(out.plan) ? out.plan : {}), lines: structuredClone(isObj(v) ? v.lines : undefined) };
+      if (out.plan.lines === undefined) delete out.plan.lines;
+      touched.push('/plan/lines');
       continue;
     }
     if (k !== 'model') {
@@ -369,21 +374,25 @@ async function merge() {
   const { config, kept, stale, ignored, skipped } = mergeGuess(old, guess);
   writeConfig(config);
   console.log(`config.json을 썼어요. 사람이 정한 값 ${kept.length}개를 지켰어요${kept.length ? `: ${kept.join(', ')}` : ''}.`);
+  const edited = kept.filter((p) => config.marks?.[p]?.user?.by === 'ott-edit');
+  if (edited.length) console.log(`그중 ott-edit으로 고친 값 ${edited.length}개는 추측과 달라도 그대로예요: ${edited.join(', ')}. 바꾸려면 사람에게 물어 answer로 반영하세요.`);
   if (stale.length) console.log(`가리키는 값이 없는 사람 표시를 버렸어요: ${stale.join(', ')}`);
   if (skipped.length) console.log(`추측의 ${skipped.join(', ')}는 쓰지 않았어요. 레이아웃은 layout, 사례 선택은 case 명령으로 쓰세요.`);
   if (ignored.length) console.log(`추측의 user 표시는 쓰지 않았어요: ${ignored.join(', ')}. 사람이 답한 것은 answer로 반영하세요.`);
-  return runCheck();
+  const code = runCheck();
+  await showEffects();
+  return code;
 }
 
-// config.json 내용의 해시(줄바꿈을 LF로 맞춘 sha256). 카드 페이지가 구울 때 base로 적는다.
+// config.json 내용의 해시(줄바꿈을 LF로 맞춘 sha256). 답 파일의 base(그 답을 만들 때의 해시)와 비교한다.
 const configHash = () => crypto.createHash('sha256')
   .update(fs.readFileSync(path.join(dir, 'config.json'), 'utf8').replace(/\r\n/g, '\n')).digest('hex');
 
-// 카드 답을 반영한다. 답 하나 = { path, q, a, value?, free? }.
+// 답을 반영한다. 답 하나 = { path, q, a, value?, free? }.
 // - value가 있으면 그 값을 쓰고 그 경로를 { user: { q, a } }로 표시한다.
 // - value가 없으면("그대로 둬") 값을 두고 표시만 바꾼다. 값이 아직 없으면(단위 미정) 미정으로 남긴다.
 // - free면(구조가 있는 항목에 글로만 답함) 아무것도 바꾸지 않고 알린다: AI가 추측에 반영해 merge한다.
-// 답이 하나라도 틀리면 아무것도 쓰지 않는다. base(카드를 구울 때의 해시)가 있고 지금과 다르면 알린다.
+// 답이 하나라도 틀리면 아무것도 쓰지 않는다. base(답을 만들 때의 해시)가 있고 지금과 다르면 알린다.
 async function answer() {
   const config = readConfig();
   const file = readJsonArg(args[1], '답');
@@ -399,7 +408,10 @@ async function answer() {
     if (under(x.path, SETUP_PATHS)) return problems.push(`${x.path}: ott-setup이 정하는 항목이라 계획에서 고치지 않아요. 바꾸려면 ott-setup을 다시 부르세요.`);
     const parent = parentOf(config, x.path);
     const exists = getAt(config, x.path) !== undefined || x.path === UNIT;
-    if (!(exists || ('value' in x && isObj(parent)))) problems.push(`${x.path}: config.json에 없는 항목이에요. 있는 항목의 경로를 적으세요.`);
+    // 부수 효과 표 확인은 plan이 아직 없어도 받는다(value = 확인한 표의 지문)
+    const planSlot = x.path === '/plan/effects' && 'value' in x && (config.plan === undefined || isObj(config.plan));
+    if (under(x.path, ['/plan/done'])) return problems.push(`${x.path}: 완료 표시는 finish만 써요.`);
+    if (!(exists || planSlot || ('value' in x && isObj(parent)))) problems.push(`${x.path}: config.json에 없는 항목이에요. 있는 항목의 경로를 적으세요.`);
   });
   if (problems.length) {
     for (const p of problems) console.log(`[오류] ${p}`);
@@ -407,7 +419,7 @@ async function answer() {
     return 1;
   }
   if (file.base !== undefined && file.base !== configHash()) {
-    console.log('[알림] /: 카드를 만든 뒤 config.json이 바뀌었어요. 답한 경로만 반영했으니 바뀐 내용과 맞는지 보세요.');
+    console.log('[알림] /: 답을 만든 뒤 config.json이 바뀌었어요. 답한 경로만 반영했으니 바뀐 내용과 맞는지 보세요.');
   }
   config.marks = marksOf(config);
   const free = [];
@@ -434,127 +446,43 @@ async function answer() {
     console.log(`글로 답한 항목 ${free.length}개: ${free.map((x) => `${x.path} — ${x.a}`).join('; ')}`);
     console.log('이 답을 추측에 반영해 merge하고, 반영한 값을 value와 함께 다시 answer하세요.');
   }
-  return runCheck();
+  const code = runCheck();
+  await showEffects();
+  return code;
 }
 
-// ---- 미정 카드 ----
-const MAX_OPTIONS = 3;
-const overlaps = (box, axis, [lo, hi]) => box[0][axis] <= hi && box[1][axis] >= lo;
-
-// 미정 경로 하나에 대해: 강조할 파츠와 그릴 치수선(OBJ 단위). 고칠 값이 바꾸는 곳을 보여 주려는 것이라 대강이면 된다.
-function focusOf(config, boxes, ptr) {
-  const ks = segs(ptr);
-  const AX = { x: 0, y: 1, z: 2 };
-  const crossing = (axis, range) => Object.keys(boxes).filter((n) => overlaps(boxes[n], AX[axis], range));
-  const dimOf = (m, label) => (isObj(m) && m.axis in AX ? [{ axis: m.axis, from: m.from, to: m.to, label }] : []);
-  if (ks[0] === 'parts' && ks[1] in boxes) return { parts: [ks[1]], dims: [] };
-  if (ks[0] === 'sliders' && isObj(config.sliders?.[ks[1]])) {
-    const s = config.sliders[ks[1]];
-    const entries = [s, ...(Array.isArray(s.also) ? s.also : [])];
-    const grows = new Set(entries.map((e) => e?.adjust));
-    const bands = Object.values(isObj(config.bands) ? config.bands : {}).filter((b) => isObj(b) && grows.has(b.grow) && b.axis in AX);
-    const parts = [...new Set(bands.flatMap((b) => crossing(b.axis, b.range)))];
-    return { parts, dims: entries.flatMap((e) => dimOf(e?.measure, s.label ?? ks[1])) };
-  }
-  if (ks[0] === 'follows' && isObj(config.follows?.[ks[1]])) {
-    const f = config.follows[ks[1]];
-    return { parts: f.measure?.axis in AX ? crossing(f.measure.axis, [f.measure.from, f.measure.to].sort((a, b) => a - b)) : [], dims: dimOf(f.measure, f.label ?? ks[1]) };
-  }
-  if (ks[0] === 'bands' && isObj(config.bands?.[ks[1]])) {
-    const b = config.bands[ks[1]];
-    return { parts: b.axis in AX && Array.isArray(b.range) ? crossing(b.axis, b.range) : [], dims: dimOf({ axis: b.axis, from: b.range?.[0], to: b.range?.[1] }, b.label ?? ks[1]) };
-  }
-  if (ptr === UNIT) {
-    const all = Object.values(boxes);
-    if (!all.length) return { parts: [], dims: [] };
-    const dims = Object.entries(AX).map(([axis, i]) => ({ axis, from: Math.min(...all.map((b) => b[0][i])), to: Math.max(...all.map((b) => b[1][i])), label: '전체' }));
-    return { parts: [], dims };
-  }
-  return { parts: [], dims: [] };
-}
-
-// 질문 문장: 미정 표시에 q가 있으면 그것, 없으면 경로로 만든다
-function questionOf(config, ptr, mark) {
-  if (typeof mark.q === 'string' && mark.q) return mark.q;
-  const ks = segs(ptr);
-  if (ks[0] === 'parts' && ks[2] === 'role') return `'${ks[1]}'는 어떤 파츠예요?`;
-  if (ptr === UNIT) return 'OBJ 좌표의 단위가 뭐예요?';
-  if (ks[0] === 'sliders') {
-    const label = config.sliders?.[ks[1]]?.label ?? ks[1];
-    const what = { min: '최솟값(mm)', max: '최댓값(mm)', step: '간격(mm)', also: '연동', measure: '재는 곳', adjust: '늘이는 곳' }[ks[2]] ?? ks.slice(2).join('/');
-    return ks.length > 2 ? `슬라이더 '${label}'의 ${what}은 이대로 둘까요?` : `슬라이더 '${label}'를 이대로 둘까요?`;
-  }
-  if (ks[0] === 'follows') return `'${config.follows?.[ks[1]]?.label ?? ks[1]}'은 따라 바뀌는 치수가 맞아요?`;
-  return `${ptr} 값을 정해 주세요.`;
-}
-
-// 카드 목록: 미정 하나가 카드 하나, 같은 group의 미정은 카드 하나(members)로 묶는다. 순서는 marks에 적힌 순서다.
-function buildCards(config, boxes) {
-  const marks = marksOf(config);
-  const cards = [];
-  const groups = new Map();
-  for (const [ptr, mark] of Object.entries(marks)) {
-    if (!isObj(mark) || mark.open === undefined) continue;
-    const options = (Array.isArray(mark.options) ? mark.options : []).slice(0, MAX_OPTIONS);
-    const focus = focusOf(config, boxes, ptr);
-    const part = segs(ptr)[0] === 'parts' ? segs(ptr)[1] : undefined;
-    if (typeof mark.group === 'string' && mark.group) {
-      let g = groups.get(mark.group);
-      if (!g) {
-        g = { id: `group:${mark.group}`, q: typeof mark.q === 'string' && mark.q ? mark.q : null, why: mark.open, options, members: [], parts: [], dims: [] };
-        groups.set(mark.group, g);
-        cards.push(g);
-      }
-      g.members.push({ path: ptr, part, current: getAt(config, ptr) ?? null });
-      g.parts.push(...focus.parts.filter((p) => !g.parts.includes(p)));
-      continue;
-    }
-    cards.push({ id: ptr, path: ptr, q: questionOf(config, ptr, mark), why: mark.open, options, current: getAt(config, ptr) ?? null, ...focus });
-  }
-  for (const g of groups.values()) g.q ??= `이 파츠 ${g.members.length}개(${g.members.map((m) => m.part ?? m.path).join(', ')})는 무엇이에요?`;
-  return cards;
-}
-
-// 미정 카드 페이지(plan-cards.html)를 굽는다. 서버 없이 더블클릭으로 열리고, 답은 "결과 복사"로 채팅에 붙여 넣는다.
-async function cards() {
+// 완료 관문: 남은 것을 모두 나열하고 하나라도 있으면 1. 없으면 plan.done(계획 몫 해시)을 쓴다.
+// check 오류가 있으면 관문을 보기 전에 멈춘다.
+async function finish() {
   const core = await loadCore();
+  if (runCheck()) {
+    console.log('설정 오류가 있어 계획을 마칠 수 없어요. 오류를 고친 뒤 다시 finish하세요.');
+    return 1;
+  }
   const config = readConfig();
   const model = readModel(core, config);
-  const out = path.join(dir, 'plan-cards.html');
-  const boxes = Object.fromEntries(model.parts.filter((p) => p.name !== '').map((p) => [p.name, core.boxOf(p.positions)]));
-  const list = buildCards(config, boxes);
-  if (!list.length) {
-    console.log('미정이 없어요. 카드 페이지를 만들지 않았어요.');
-    return 0;
+  const gaps = core.planGaps(config, model);
+  if (gaps.length) {
+    for (const g of gaps) console.log(`[남음] ${g}`);
+    console.log(`남은 것이 ${gaps.length}개라 계획을 마치지 않았어요. 다음 라운드에서 추천 답과 함께 물어 답을 받으세요.`);
+    return 1;
   }
-  const r2 = (v) => Math.round(v * 100) / 100;
-  const data = {
-    item: config.item?.name ?? '',
-    base: configHash(),
-    up: config.model?.up ?? 'z',
-    unit: config.model?.unit ?? null,
-    roles: Object.fromEntries(Object.entries(isObj(config.parts) ? config.parts : {}).map(([n, p]) => [n, p?.role ?? n])),
-    model: { parts: Object.fromEntries(model.parts.filter((p) => p.name !== '').map((p) => [p.name, Array.from(p.positions, r2)])) },
-    cards: list,
-  };
-  const template = fs.readFileSync(new URL('../assets/cards.html', import.meta.url), 'utf8');
-  const json = JSON.stringify(data).replace(/</g, '\\u003c');
-  fs.writeFileSync(out, template.replace('/*PLAN_DATA*/', () => json));
-  console.log(`미정 카드 ${list.length}장을 plan-cards.html에 썼어요. 브라우저로 열어 답한 뒤 "결과 복사"를 눌러 채팅에 붙여 넣으세요.`);
+  config.plan = { ...(isObj(config.plan) ? config.plan : {}), done: core.planHash(config) };
+  writeConfig(config);
+  console.log('남은 것이 없어요. 계획을 마쳤다고 config.json(plan.done)에 적었어요. 다음은 ott-spec이에요.');
   return 0;
 }
 
-const COMMANDS = { facts, merge, answer, cards, preview, layout, case: caseCmd, 'save-screen': saveScreen };
+const COMMANDS = { facts, merge, answer, effects: showEffects, finish, preview, layout, case: caseCmd };
 if (!(command in COMMANDS)) {
   console.error('사용법: node plan.mjs facts [프로젝트 폴더]');
   console.error('       node plan.mjs merge <프로젝트 폴더> <추측.json>');
   console.error('       node plan.mjs answer <프로젝트 폴더> <답.json>');
-  console.error('       node plan.mjs cards [프로젝트 폴더]');
+  console.error('       node plan.mjs effects [프로젝트 폴더]');
+  console.error('       node plan.mjs finish [프로젝트 폴더]');
   console.error('       node plan.mjs preview [프로젝트 폴더]');
   console.error('       node plan.mjs layout <프로젝트 폴더> <레이아웃.json>');
-  console.error('       node plan.mjs case <프로젝트 폴더> <사례.json>');
-  console.error('       node plan.mjs save-screen [프로젝트 폴더]');
-  process.exitCode = 2;
+  console.error('       node plan.mjs case <프로젝트 폴더> <사례.json>');  process.exitCode = 2;
 } else {
   process.exitCode = await COMMANDS[command]();
 }

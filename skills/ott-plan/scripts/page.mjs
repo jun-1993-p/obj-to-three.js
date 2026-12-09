@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// ott-attr-edit의 결정적인 일. 사용법: node <스킬>/scripts/attr-edit.mjs <명령> [프로젝트 폴더] [파일]
-// 명령: bake               수정 페이지(attr-edit.html)를 굽는다: config.json, 모델(lib/model.js와 같은 내용),
+// ott-plan의 계획 페이지. 사용법: node <스킬>/scripts/page.mjs <명령> [프로젝트 폴더] [파일]
+// 명령: bake               계획 페이지(plan-page.html)를 굽는다: config.json, 모델(lib/model.js와 같은 내용),
 //                          core/three.min.js를 한 HTML에 넣는다. 더블클릭으로 열리고 서버·인터넷이 필요 없다.
 //       apply <결과.json>   페이지의 "결과 복사" JSON({ ott, item, base, changes })을 검사해 config.json에 반영한다.
-//                          하나라도 틀리면 아무것도 쓰지 않는다. 끝에 check를 돌리고 다음 단계를 안내한다(자동 실행 없음).
+//                          하나라도 틀리면 아무것도 쓰지 않는다. 끝에 check와 부수 효과 표를 찍는다(다음은 ott-plan의 라운드·관문).
 // 결과의 changes 하나 = { path, op, value?, answer? }. op:
 //   set      값을 바꾼다. 사람이 직접 고칠 수 있는 항목(파츠 역할 이름, 단위, 슬라이더 이름·최솟값·최댓값·간격)이나
 //            미정 항목에 AI가 낸 후보 값만 된다. 그 밖의 내부값(구간 좌표 등)은 request로만.
@@ -12,23 +12,23 @@
 //   remove   슬라이더를 지운다(/sliders/<id>). 그 아래 marks도 지운다.
 //   request  글로 한 요청(value). config.json을 바꾸지 않고 AI에게 넘긴다.
 // set·confirm·add로 바뀐 경로는 marks에 user({ q, a })로 남는다. 답하지 않은 미정은 그대로 미정이다.
-// 고정 코드는 프로젝트의 core/(ott-setup이 설치)를 불러 쓴다. 이 스크립트는 core/를 복사해 두지 않는다.
+// 이 스크립트는 config.json과 임시 파일(plan-*)만 쓴다. 고정 코드는 프로젝트의 core/(ott-setup이 설치)를 불러 쓴다.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const [command, ...rest] = process.argv.slice(2);
 const args = rest.filter((a) => !a.startsWith('--'));
 const dir = path.resolve(args[0] ?? '.');
-const PAGE = 'attr-edit.html';
+const PAGE = 'plan-page.html';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const marksOf = (config) => (isObj(config.marks) ? config.marks : {});
 const UNIT = '/model/unit'; // 단위는 값이 없어도(null) 미정이나 답의 대상이 될 수 있다
 const SETUP_PATHS = ['/item', '/model/obj', '/model/hash']; // ott-setup의 몫
-const PLAN_PATHS = ['/layout', '/screen', '/cases']; // ott-plan의 명령만 쓴다
+const OWN_PATHS = ['/layout', '/screen', '/cases', '/plan']; // ott-plan의 다른 명령(layout·case·answer·finish)만 쓴다
 const under = (p, roots) => roots.some((t) => p === t || p.startsWith(t + '/'));
 const OPS = ['set', 'confirm', 'add', 'remove', 'request'];
 const SLIDER_FIELDS = { label: '이름', min: '최솟값(mm)', max: '최댓값(mm)', step: '간격(mm)' };
@@ -49,7 +49,7 @@ function readConfig() {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
   } catch (e) {
-    fail(`config.json을 읽을 수 없어요(${e.code ?? e.message}). ott-setup과 ott-plan을 먼저 하세요. 아무것도 하지 않았어요.`);
+    fail(`config.json을 읽을 수 없어요(${e.code ?? e.message}). ott-setup을 먼저 부르세요. 아무것도 하지 않았어요.`);
   }
 }
 
@@ -57,7 +57,7 @@ function writeConfig(config) {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2) + '\n');
 }
 
-// config.json 내용의 해시(줄바꿈을 LF로 맞춘 sha256). 페이지가 구울 때 base로 적는다(ott-plan 카드와 같은 셈).
+// config.json 내용의 해시(줄바꿈을 LF로 맞춘 sha256). 페이지가 구울 때 base로 적는다.
 const configHash = () => crypto.createHash('sha256')
   .update(fs.readFileSync(path.join(dir, 'config.json'), 'utf8').replace(/\r\n/g, '\n')).digest('hex');
 
@@ -80,8 +80,8 @@ function setAt(root, ptr, value) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const show = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
-// ---- 미정 카드(ott-plan 카드와 같은 강조·치수선) ----
-const MAX_OPTIONS = 3; // 카드의 후보 버튼 수(ott-plan 카드와 같음)
+// ---- 미정 카드 ----
+const MAX_OPTIONS = 3; // 카드의 후보 버튼 수. 첫 후보가 추천이다(가이드: 가장 그럴듯한 것 먼저).
 const overlaps = (box, axis, [lo, hi]) => box[0][axis] <= hi && box[1][axis] >= lo;
 
 // 경로 하나에 대해: 강조할 파츠와 그릴 치수선(OBJ 단위). 고칠 값이 바꾸는 곳을 보여 주려는 것이라 대강이면 된다.
@@ -116,12 +116,15 @@ function focusOf(config, boxes, ptr) {
   return { parts: [], dims: [] };
 }
 
-// 질문 문장: 미정 표시에 q가 있으면 그것, 없으면 경로로 만든다(ott-plan 카드와 같은 문장)
+// 질문 문장: 미정 표시에 q가 있으면 그것, 없으면 경로로 만든다
 function questionOf(config, ptr, mark) {
   if (isObj(mark) && typeof mark.q === 'string' && mark.q) return mark.q;
   const ks = segs(ptr);
   if (ks[0] === 'parts' && ks[2] === 'role') return `'${ks[1]}'는 어떤 파츠예요?`;
   if (ptr === UNIT) return 'OBJ 좌표의 단위가 뭐예요?';
+  // 묶음 전체를 가리키는 경로(가이드가 "없음"으로 추측한 /follows를 이렇게 묻게 한다)
+  if (ks.length === 1 && ks[0] === 'follows') return '따라 바뀌는 치수(슬라이더를 움직이면 함께 바뀌는 길이)를 화면에 이대로 보일까요?';
+  if (ks.length === 1 && ks[0] === 'sliders') return '슬라이더 구성을 이대로 둘까요?';
   if (ks[0] === 'sliders') {
     const label = config.sliders?.[ks[1]]?.label ?? ks[1];
     const what = { ...SLIDER_FIELDS, also: '연동', measure: '재는 곳', adjust: '늘이는 곳' }[ks[2]] ?? ks.slice(2).join('/');
@@ -131,15 +134,31 @@ function questionOf(config, ptr, mark) {
   return `${ptr} 값을 정해 주세요.`;
 }
 
-// 미정 하나가 카드 하나다(묶음 group도 파츠마다 따로 보인다). 순서는 marks에 적힌 순서다.
+// 카드 목록: 미정 하나가 카드 하나, 같은 group의 미정은 카드 하나(members)로 묶는다. 순서는 marks에 적힌 순서다.
+// editable: 사람이 직접 입력해 바꿀 수 있는 항목인가(아니면 페이지가 직접 입력을 글 요청으로 보낸다).
 function buildCards(config, boxes) {
   const cards = [];
+  const groups = new Map();
   for (const [ptr, mark] of Object.entries(marksOf(config))) {
     if (!isObj(mark) || mark.open === undefined) continue;
-    const options = Array.isArray(mark.options) ? mark.options.slice(0, MAX_OPTIONS) : [];
-    // editable: 사람이 직접 입력해 바꿀 수 있는 항목인가(아니면 페이지가 직접 입력을 글 요청으로 보낸다)
-    cards.push({ path: ptr, q: questionOf(config, ptr, mark), why: mark.open, options, current: getAt(config, ptr) ?? null, editable: editable(config, ptr), ...focusOf(config, boxes, ptr) });
+    const options = (Array.isArray(mark.options) ? mark.options : []).slice(0, MAX_OPTIONS);
+    const focus = focusOf(config, boxes, ptr);
+    const current = getAt(config, ptr) ?? null;
+    if (typeof mark.group === 'string' && mark.group) {
+      let g = groups.get(mark.group);
+      if (!g) {
+        g = { id: `group:${mark.group}`, q: typeof mark.q === 'string' && mark.q ? mark.q : null, why: mark.open, options, members: [], parts: [], dims: [] };
+        groups.set(mark.group, g);
+        cards.push(g);
+      }
+      const part = segs(ptr)[0] === 'parts' ? segs(ptr)[1] : undefined;
+      g.members.push({ path: ptr, part, q: questionOf(config, ptr, { ...mark, q: undefined }), current, editable: editable(config, ptr), ...focus });
+      g.parts.push(...focus.parts.filter((p) => !g.parts.includes(p)));
+      continue;
+    }
+    cards.push({ id: ptr, path: ptr, q: questionOf(config, ptr, mark), why: mark.open, options, current, editable: editable(config, ptr), ...focus });
   }
+  for (const g of groups.values()) g.q ??= `이 파츠 ${g.members.length}개(${g.members.map((m) => m.part ?? m.path).join(', ')})는 무엇이에요?`;
   return cards;
 }
 
@@ -160,7 +179,7 @@ async function bake() {
   const named = model.parts.filter((p) => p.name !== '');
   const boxes = Object.fromEntries(named.map((p) => [p.name, core.boxOf(p.positions)]));
   const data = {
-    ott: 'attr-edit',
+    ott: 'plan-page',
     item: config.item?.id ?? '',
     name: config.item?.name ?? '',
     base: configHash(),
@@ -173,14 +192,14 @@ async function bake() {
   const safe = (s) => s.replace(/</g, '\\u003c');
   const three = fs.readFileSync(path.join(dir, 'core', 'three.min.js'), 'utf8');
   if (/<\/script|<!--/i.test(three)) fail('core/three.min.js를 HTML에 넣을 수 없어요. ott-setup으로 고정 코드를 다시 설치하세요.');
-  const template = fs.readFileSync(new URL('../assets/attr-edit.html', import.meta.url), 'utf8');
+  const template = fs.readFileSync(new URL('../assets/page.html', import.meta.url), 'utf8');
   const html = template
     .replace('/*THREE*/', () => three)
     .replace('/*MODEL*/', () => safe(core.modelScript(model, config.model?.unit)))
-    .replace('/*ATTR_DATA*/', () => safe(JSON.stringify(data)));
+    .replace('/*PAGE_DATA*/', () => safe(JSON.stringify(data)));
   fs.writeFileSync(path.join(dir, PAGE), html);
   const n = data.cards.length;
-  console.log(`수정 페이지를 ${PAGE}에 썼어요(미정 ${n}개). 브라우저로 열어(더블클릭) 고친 뒤 "결과 복사"를 눌러 채팅에 붙여 넣으세요.`);
+  console.log(`계획 페이지를 ${PAGE}에 썼어요(미정 카드 ${n}장). 브라우저로 열어(더블클릭) 답하고 고친 뒤 "결과 복사"를 눌러 채팅에 붙여 넣으세요.`);
   return 0;
 }
 
@@ -191,6 +210,13 @@ function runCheck() {
   const r = spawnSync(process.execPath, [path.join(dir, 'core', 'ott.mjs'), 'check', dir], { encoding: 'utf8' });
   process.stdout.write(r.stdout + r.stderr);
   return r.status === 0 ? 0 : 1;
+}
+
+// 부수 효과 표(plan.mjs effects): 페이지에서 바꾼 것이 파츠를 어떻게 움직이는지 다음 라운드에서 다시 확인받는다
+function runEffects() {
+  const plan = path.join(path.dirname(fileURLToPath(import.meta.url)), 'plan.mjs');
+  const r = spawnSync(process.execPath, [plan, 'effects', dir], { encoding: 'utf8' });
+  process.stdout.write(r.stdout + r.stderr);
 }
 
 function readJsonArg(rel, what) {
@@ -232,7 +258,7 @@ function changeProblem(config, x, i) {
   if (x.op === 'request') return typeof x.value === 'string' && x.value.trim() ? null : `${p}: 요청(value)을 글로 적으세요.`;
   if (under(p, ['/marks'])) return `${p}: marks는 직접 고치지 않아요. 고친 항목의 경로를 적으면 표시는 스크립트가 바꿔요.`;
   if (under(p, SETUP_PATHS)) return `${p}: ott-setup이 정하는 항목이라 여기서 고치지 않아요. 바꾸려면 ott-setup을 다시 부르세요.`;
-  if (under(p, PLAN_PATHS)) return `${p}: 레이아웃·사례 선택은 ott-plan에서 정해요. request로 적거나 ott-plan을 다시 부르세요.`;
+  if (under(p, OWN_PATHS)) return `${p}: 레이아웃·사례 선택·계획 기록은 페이지에서 고치지 않아요. request로 적으세요.`;
   const ks = segs(p);
   if (x.op === 'add' || x.op === 'remove') {
     if (ks.length !== 2 || ks[0] !== 'sliders' || !ks[1]) return `${p}: 더하고 지우는 것은 슬라이더(/sliders/<id>)만 돼요. 다른 것은 request로 적으세요.`;
@@ -260,12 +286,12 @@ function changeProblem(config, x, i) {
 
 // 고친 경로의 질문 문장: 미정이었으면 그 질문, 아니면 페이지에서 고친 항목의 이름
 function changedQuestion(config, p) {
-  if (isOpen(config, p)) return questionOf(config, p, marksOf(config)[p]);
+  if (isOpen(config, p)) return questionOf(config, p, { ...marksOf(config)[p], ...(marksOf(config)[p].group ? { q: undefined } : {}) });
   const ks = segs(p);
-  if (ks[0] === 'sliders') return `수정 페이지에서 슬라이더 '${config.sliders?.[ks[1]]?.label ?? ks[1]}'의 ${SLIDER_FIELDS[ks[2]]}을 고쳤어요.`;
-  if (ks[0] === 'parts') return `수정 페이지에서 '${ks[1]}'의 역할 이름을 고쳤어요.`;
-  if (p === UNIT) return '수정 페이지에서 단위를 고쳤어요.';
-  return `수정 페이지에서 ${p}를 고쳤어요.`;
+  if (ks[0] === 'sliders') return `계획 페이지에서 슬라이더 '${config.sliders?.[ks[1]]?.label ?? ks[1]}'의 ${SLIDER_FIELDS[ks[2]]}을 고쳤어요.`;
+  if (ks[0] === 'parts') return `계획 페이지에서 '${ks[1]}'의 역할 이름을 고쳤어요.`;
+  if (p === UNIT) return '계획 페이지에서 단위를 고쳤어요.';
+  return `계획 페이지에서 ${p}를 고쳤어요.`;
 }
 
 async function apply() {
@@ -273,14 +299,15 @@ async function apply() {
   const config = readConfig();
   const file = readJsonArg(args[1], '결과');
   const list = isObj(file) && Array.isArray(file.changes) ? file.changes : null;
-  if (!list) fail('결과는 { "ott": "attr-edit", "item", "base", "changes": [{ "path", "op", "value"?, "answer"? }] } 모양이어야 해요. 아무것도 하지 않았어요.');
+  if (!list) fail('결과는 { "ott": "plan-page", "item", "base", "changes": [{ "path", "op", "value"?, "answer"? }] } 모양이어야 해요. 아무것도 하지 않았어요.');
   const problems = [];
-  if (file.item !== undefined && file.item !== config.item?.id) problems.push(`/item: 다른 상품('${file.item}')의 결과예요. 이 프로젝트(${config.item?.id})의 수정 페이지에서 다시 복사하세요.`);
+  if (file.item !== undefined && file.item !== config.item?.id) problems.push(`/item: 다른 상품('${file.item}')의 결과예요. 이 프로젝트(${config.item?.id})의 계획 페이지에서 다시 복사하세요.`);
   // 바뀐 것을 차례로 메모리의 설정에 반영하며 검사한다(앞의 것이 바꾼 상태로 다음 것을 본다: 지운 슬라이더를 고치는 등).
   // 하나라도 틀리면 파일은 쓰지 않는다.
   config.marks = marksOf(config);
   const requests = [];
   const added = [];
+  const removed = [];
   const stillOpen = [];
   let done = 0;
   list.forEach((x, i) => {
@@ -297,6 +324,7 @@ async function apply() {
     if (x.op === 'remove') {
       delete config.sliders[segs(p)[1]];
       for (const m of Object.keys(config.marks)) if (under(m, [p])) delete config.marks[m];
+      removed.push(p);
       done++;
       return;
     }
@@ -307,7 +335,7 @@ async function apply() {
       config.sliders[segs(p)[1]] = { label, min, max, ...(step !== undefined ? { step } : {}) };
       const a = x.answer ?? what ?? label;
       for (const k of Object.keys(SLIDER_FIELDS)) {
-        if (k in config.sliders[segs(p)[1]]) config.marks[`${p}/${k}`] = { user: { q: `수정 페이지에서 슬라이더 '${label}'를 더했어요(${SLIDER_FIELDS[k]}).`, a } };
+        if (k in config.sliders[segs(p)[1]]) config.marks[`${p}/${k}`] = { user: { q: `계획 페이지에서 슬라이더 '${label}'를 더했어요(${SLIDER_FIELDS[k]}).`, a } };
       }
       config.marks[p] = { open: `사람이 더한 슬라이더예요${what ? `(${what})` : ''}. 재는 곳(measure)과 늘이는 곳(adjust)을 AI가 정해야 해요.` };
       added.push(x);
@@ -344,21 +372,22 @@ async function apply() {
     console.log(`더한 슬라이더 ${added.length}개(재는 곳·늘이는 곳은 AI가 정하세요):`);
     for (const x of added) console.log(`- ${x.path}: ${x.value.label}${x.value.what ? ` — ${x.value.what}` : ''}`);
   }
+  if (removed.length) console.log(`지운 슬라이더 ${removed.length}개: ${removed.join(', ')}. 추측에서도 빼세요(지시 원문에 있으면 사람에게 알리세요).`);
   if (requests.length) {
     console.log(`글로 한 요청 ${requests.length}개(config.json은 그대로예요. AI가 반영하세요):`);
     for (const x of requests) console.log(`- ${x.path}: ${x.value}`);
   }
   const status = runCheck();
-  // 다음 단계는 안내만 한다(자동으로 부르지 않는다). lib/의 만든 기록이 있으면 이미 구현한 것이다.
-  const built = fs.existsSync(path.join(dir, 'lib', 'ott-build.json'));
-  console.log(`다음 단계: ott-spec을 다시 부르${built ? '고, 이미 구현했으니 이어서 ott-build를 다시 부르' : ''}세요(사람 호출).`);
+  runEffects();
+  // 다음은 같은 ott-plan 흐름이다: 요청·더한 슬라이더를 추측에 반영해 merge하고, 남은 것은 라운드로 묻고, finish로 마친다.
+  console.log('다음: ott-plan을 이어 가세요. 요청과 더한 슬라이더는 추측에 반영해 merge하고, 바뀐 부수 효과 표를 확인받은 뒤 finish로 관문을 다시 보세요.');
   return status;
 }
 
 const COMMANDS = { bake, apply };
 if (!(command in COMMANDS)) {
-  console.error('사용법: node attr-edit.mjs bake [프로젝트 폴더]');
-  console.error('       node attr-edit.mjs apply <프로젝트 폴더> <결과.json>');
+  console.error('사용법: node page.mjs bake [프로젝트 폴더]');
+  console.error('       node page.mjs apply <프로젝트 폴더> <결과.json>');
   process.exitCode = 2;
 } else {
   process.exitCode = await COMMANDS[command]();

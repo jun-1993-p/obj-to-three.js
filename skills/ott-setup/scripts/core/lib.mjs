@@ -6,6 +6,7 @@
 //               넣는 <script>에는 charset="utf-8"을 붙인다(화면에 <meta charset>가 없어도 안내 문장이 깨지지 않게).
 //               screen/이 없으면 먼저 기본 레이아웃을 screen/으로 복사한다(있으면 건드리지 않는다). 원본은 전역
 //               ~/.ott/screen/(ADR-0003)이 있고 약속 번호가 같으면 그것, 아니면 스킬 기본값(core/screen-default/)이다.
+//               미리보기(ott-plan)는 복사하지 않고 그 원본을 그대로 조립한다: 화면 파일을 만드는 것은 ott-build뿐이다.
 //  - model.js:  window.OTT_MODEL = { parser, unit, parts: [{ name, candidate?, vertices: [x,y,z,...], faces: [i,j,k,...] }] }
 //               좌표는 소수 둘째 자리로 반올림하고 같은 좌표의 꼭짓점은 하나로 합친다(ADR-0004).
 //  - config.js: window.OTT_CONFIG = config.json 내용
@@ -68,26 +69,30 @@ export function objHashProblem(dir, config) {
   return { level: '오류', path: '/model/hash', msg: `${why} ott-setup부터 다시 하세요.` };
 }
 
-// screen/이 없으면 기본 레이아웃을 복사한다: 쓸 수 있는 전역 화면이 있으면 그것, 아니면 스킬 기본값.
-// 결과: [{ level, path, msg }]
-export function ensureScreen(dir) {
+// 조립에 쓸 화면 폴더: 프로젝트 screen/이 있으면 그것, 없으면 기본 레이아웃(쓸 수 있는 전역 화면, 아니면 스킬 기본값).
+// 아무것도 복사하지 않는다. 결과: { dir, from: 'project'|'global'|'skill', notes: [{ level, path, msg }] }
+export function screenSource(dir) {
   const screen = path.join(dir, 'screen');
-  if (fs.existsSync(screen)) return [];
-  const keep = '화면을 바꾸려면 screen/을 고치세요(다시 만들어도 덮어쓰지 않아요).';
+  if (fs.existsSync(screen)) return { dir: screen, from: 'project', notes: [] };
   const home = globalScreen(path.join(dir, 'core'));
-  if (home && !home.problem) {
-    fs.cpSync(home.dir, screen, { recursive: true });
-    return [{ level: '알림', path: 'screen/', msg: `화면 파일이 없어 전역 기본 레이아웃(${home.dir})을 복사했어요. ${keep}` }];
-  }
-  fs.cpSync(path.join(dir, 'core', DEFAULT_SCREEN), screen, { recursive: true });
-  const out = [{ level: '알림', path: 'screen/', msg: `화면 파일이 없어 기본 레이아웃을 복사했어요. ${keep}` }];
-  if (home) out.unshift({ level: '알림', path: 'screen/', msg: `전역 기본 레이아웃(${home.dir})을 쓰지 않았어요: ${home.problem}. 스킬 기본 레이아웃을 써요. 전역 것을 쓰려면 ott-plan에서 고쳐 다시 저장하세요.` });
-  return out;
+  if (home && !home.problem) return { dir: home.dir, from: 'global', notes: [] };
+  const notes = home ? [{ level: '알림', path: 'screen/', msg: `전역 기본 레이아웃(${home.dir})을 쓰지 않았어요: ${home.problem}. 스킬 기본 레이아웃을 써요. 전역 것을 쓰려면 ott-build가 반영한 화면을 다시 저장하세요.` }] : [];
+  return { dir: path.join(dir, 'core', DEFAULT_SCREEN), from: 'skill', notes };
 }
 
-// 화면 파일이 lib/로 조립될 수 있는지 본다. 결과: [{ level, path, msg }](오류면 lib/를 만들지 않는다)
-export function screenProblems(dir) {
-  const screen = path.join(dir, 'screen');
+// screen/이 없으면 기본 레이아웃을 screen/으로 복사한다(lib/를 만들 때, 곧 ott-build만). 결과: [{ level, path, msg }]
+export function ensureScreen(dir) {
+  const src = screenSource(dir);
+  if (src.from === 'project') return [];
+  const keep = '화면을 바꾸려면 screen/을 고치세요(다시 만들어도 덮어쓰지 않아요).';
+  fs.cpSync(src.dir, path.join(dir, 'screen'), { recursive: true });
+  const what = src.from === 'global' ? `전역 기본 레이아웃(${src.dir})` : '기본 레이아웃';
+  return [...src.notes, { level: '알림', path: 'screen/', msg: `화면 파일이 없어 ${what}을 복사했어요. ${keep}` }];
+}
+
+// 화면 파일이 lib/로 조립될 수 있는지 본다. screen: 화면 폴더(기본은 프로젝트 screen/).
+// 결과: [{ level, path, msg }](오류면 lib/를 만들지 않는다)
+export function screenProblems(dir, screen = path.join(dir, 'screen')) {
   const out = [];
   const err = (p, msg) => out.push({ level: '오류', path: p, msg });
   const index = path.join(screen, 'index.html');
@@ -110,8 +115,9 @@ export function screenProblems(dir) {
 export const PREVIEW_DIR = 'plan-preview';
 
 // lib/(또는 target 폴더)를 만든다. 결과: [{ level, path, msg }](알림만. 막는 오류는 부르기 전에 걸러진다: screenProblems 포함)
+// screenDir: 화면 폴더(기본은 프로젝트 screen/. 미리보기는 screenSource의 폴더를 복사 없이 쓴다).
 // 옆 폴더에 다 만든 뒤 바꾸므로, 도중에 실패해도 옛 폴더가 남는다.
-export function assembleLib(dir, config, model, target = 'lib') {
+export function assembleLib(dir, config, model, target = 'lib', screenDir = path.join(dir, 'screen')) {
   const out = [];
   const coreDir = path.join(dir, 'core');
   const lib = path.join(dir, `.${target}-new`);
@@ -120,10 +126,10 @@ export function assembleLib(dir, config, model, target = 'lib') {
 
   for (const f of BROWSER_FILES) fs.copyFileSync(path.join(coreDir, f), path.join(lib, f));
   if (fs.existsSync(path.join(dir, 'ext'))) fs.cpSync(path.join(dir, 'ext'), path.join(lib, 'ext'), { recursive: true });
-  fs.cpSync(path.join(dir, 'screen'), lib, { recursive: true });
+  fs.cpSync(screenDir, lib, { recursive: true });
   const exts = [...new Set((config.extensions ?? []).map((e) => e?.file).filter((f) => typeof f === 'string' && EXTENSION_FILE.test(f)))];
   const scripts = [...BROWSER_FILES, 'model.js', 'config.js', ...exts].map((s) => `<script src="${s}" charset="utf-8"></script>`).join('\n');
-  const html = fs.readFileSync(path.join(dir, 'screen', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(screenDir, 'index.html'), 'utf8');
   fs.writeFileSync(path.join(lib, 'index.html'), html.replace(CORE_MARK, () => scripts));
 
   const modelJs = modelScript(model, config.model?.unit);

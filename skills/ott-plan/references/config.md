@@ -38,5 +38,6 @@
 - `sliders.<id>`: `label`, `measure`(잰 치수), `adjust`(조절할 늘이는 양, 슬라이더마다 다름), 선택 `also`(연동), `min`·`max`(바깥 범위), `step`, `thickness`(두께: `min`을 생략하면 원본이 하한).
 - `follows.<id>`: 따라 바뀌는 치수. 슬라이더가 아니고 화면에 보이기만 한다.
 - `cases.<사례 이름>`: `use`(그대로 쓰기)·`refer`(참고만)·`skip`(안 쓰기). `case` 명령만 쓰고, `marks`의 `/cases/<이름>`에 사람이 정한 값으로 남는다.
-- `layout`: `from`(출발점: `skill` 스킬 기본값, `global` 전역 `~/.ott/screen/`), `changes`(출발점에서 바꾼 점, 그대로면 `[]`). 기본값을 그대로 둬도 적고 미정으로 표시하지 않는다. `screen`: `partList`(파츠 목록, 기본 `false`), `submit`(보내기 버튼, 기본 `true`). 둘 다 `layout` 명령만 쓴다(`merge`는 추측에 있어도 쓰지 않는다).
-- `marks.<JSON 경로>`: `open`(미정 이유) 또는 `user`(사람이 정함: `{ "q", "a" }`) 중 하나. 미정에는 선택 `options`(후보, 카드에 3개까지. 값 그대로이거나, 목록·객체 값이면 `{ "label", "value" }`), `group`(한 카드로 묶음), `q`(카드 질문, 없으면 경로로 만듦)를 붙인다. 진행 상태에는 쓰지 않는다.
+- `layout`: `from`(출발점: `skill` 스킬 기본값, `global` 전역 `~/.ott/screen/`), `changes`(출발점에서 바꾼 점을 확인할 수 있는 문장, 그대로면 `[]`. `ott-build`가 `screen/`에 반영한다). 기본값을 그대로 둬도 적고 미정으로 표시하지 않는다. `screen`: `partList`(파츠 목록, 기본 `false`), `submit`(보내기 버튼, 기본 `true`). 둘 다 `layout` 명령만 쓴다(`merge`는 추측에 있어도 쓰지 않는다).
+- `plan`: `lines`(지시 원문의 줄마다 `{ "text": 그 줄, "where": 반영한 곳 또는 정한 대안 }`. 추측에 담아 `merge`한다), `effects`(사람이 확인한 부수 효과 표의 지문. `/plan/effects` 답의 `value`로 `answer`가 쓴다), `done`(완료 표시. `finish`만 쓴다).
+- `marks.<JSON 경로>`: `open`(미정 이유) 또는 `user`(사람이 정함: `{ "q", "a" }`, `ott-edit`이 고친 값은 `"by": "ott-edit"`도 붙는다) 중 하나. 미정에는 선택 `options`(후보, 카드에 3개까지. 값 그대로이거나, 목록·객체 값이면 `{ "label", "value" }`), `group`(한 카드로 묶음), `q`(카드 질문, 없으면 경로로 만듦)를 붙인다. 진행 상태에는 쓰지 않는다.

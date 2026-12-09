@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>수정 페이지</title>
-<!-- ott-attr-edit이 굽는 수정 페이지(B안: 위 3D, 아래 서랍). config.json·모델·three.js가 이 파일 하나에 들어 있어
+<title>계획 페이지</title>
+<!-- ott-plan이 굽는 계획 페이지(B안: 위 3D, 아래 서랍). config.json·모델·three.js가 이 파일 하나에 들어 있어
      서버·인터넷 없이 더블클릭으로 열린다. 바꾼 것만 "결과 복사"로 채팅에 붙여 넣는다. -->
 <style>
   :root { --open: #d9822b; --user: #2f8f4e; --line: #d4d7dd; --ink: #1f2329; --sub: #5d6470; --hot: #2b5fb4; }
@@ -37,6 +37,12 @@
   .card .why, .card .now, .hint { margin: 0 0 4px; color: var(--sub); font-size: 12px; }
   .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .card button.opt { border-color: var(--open); }
+  /* 첫 후보는 AI의 추천이다(가이드: 가장 그럴듯한 것 먼저). 색만으로 알리지 않게 글자도 붙인다. */
+  .card button.opt.rec { background: var(--open); color: #fff; font-weight: 600; }
+  .card button.opt.rec::after { content: ' · 추천'; font-size: 12px; font-weight: 400; }
+  .members { margin: 2px 0 6px; padding: 0; list-style: none; font-size: 12px; color: var(--sub); }
+  .members li { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+  .members button { font-size: 12px; padding: 0 8px; }
   .state { font-size: 12px; font-weight: 600; }
   .open .state, .row.open .state { color: var(--open); }
   .done .state, .row.user .state { color: var(--user); }
@@ -59,8 +65,8 @@
 </head>
 <body>
 <header>
-  <h1 id="title">수정 페이지</h1>
-  <p>미정(주황)부터 답하세요. 초록은 사람이 정한 값이에요. 바꾼 것만 결과에 담겨요.</p>
+  <h1 id="title">계획 페이지</h1>
+  <p>미정(주황)부터 답하세요. 색이 채워진 "추천" 버튼이 AI가 가장 그럴듯하다고 본 답이에요. 초록은 사람이 정한 값이에요. 바꾼 것만 결과에 담겨요.</p>
   <button id="copy" type="button">결과 복사 (0)</button>
 </header>
 <section id="view">
@@ -101,11 +107,11 @@
 <textarea id="result" readonly hidden></textarea>
 <script>/*THREE*/</script>
 <script>/*MODEL*/</script>
-<script id="attr-data" type="application/json">/*ATTR_DATA*/</script>
+<script id="page-data" type="application/json">/*PAGE_DATA*/</script>
 <script>
 (function () {
   'use strict';
-  var data = JSON.parse(document.getElementById('attr-data').textContent);
+  var data = JSON.parse(document.getElementById('page-data').textContent);
   var orig = data.config;
   var cfg = JSON.parse(JSON.stringify(orig)); // 화면에서 보는 지금 값
   var marks = orig.marks && typeof orig.marks === 'object' ? orig.marks : {};
@@ -147,7 +153,7 @@
   // 경로의 상태: 이번에 바꿨거나 사람이 정했으면 'user'(초록), 답하지 않은 미정이면 'open'(주황)
   var stateOf = function (p) { return changeAt(p) || isUser(p) ? 'user' : isOpen(p) ? 'open' : ''; };
   var stateText = { user: '내가 정함', open: '미정', '': '' };
-  $('#title').textContent = '수정: ' + (data.name || data.item);
+  $('#title').textContent = '계획: ' + (data.name || data.item);
 
   // ---- 바꾼 것 기록 ----
   function rec(p, op, value, answer) {
@@ -330,11 +336,15 @@
   }
 
   // ---- 미정 카드 ----
+  // 카드는 미정 하나이거나(path), 같은 group의 미정 묶음이다(members). 묶음의 답은 groupAns에 두고 "결과 복사" 때 파츠마다 펼친다.
+  var cards = data.cards.slice();
+  var groupAns = {}; // 묶음 카드 id → { op: 'set'|'confirm'|'request', value?, a }
   // 직접 입력: 숫자 항목은 숫자로, 글 항목은 글로. 내부값(사람이 직접 못 고치는 항목)과 구조가 있는 항목(목록·객체)은
   // 값으로 못 바꾸므로 요청(request)으로 남긴다.
   function parseOwn(card, text) {
-    var cur = card.current;
-    if (!card.editable || (cur !== null && typeof cur === 'object')) return { request: true }; // 내부값은 글로만
+    var one = card.members ? card.members[0] : card;
+    var cur = one.current;
+    if (!one.editable || (cur !== null && typeof cur === 'object')) return { request: true }; // 내부값은 글로만
     var numeric = typeof cur === 'number' || (card.options.length && card.options.every(function (o) { return typeof o === 'number'; }));
     if (!numeric) return { value: text };
     var n = Number(text);
@@ -348,38 +358,66 @@
     cur[ks[ks.length - 1]] = v;
   }
   function answerCard(card, op, value, answer) {
+    if (card.members) {
+      groupAns[card.id] = { op: op, value: value, a: answer };
+      render();
+      return;
+    }
     if (op === 'set') applyLocal(card.path, value);
     changes = changes.filter(function (c) { return !(c.path === card.path && c.op === 'request'); }); // 답 하나만
     rec(card.path, op, value, answer);
   }
+  // 묶음에서 파츠 하나를 빼내 따로 묻는다
+  function splitOut(card, m) {
+    card.members = card.members.filter(function (x) { return x !== m; });
+    card.parts = card.parts.filter(function (p) { return p !== m.part; });
+    delete groupAns[card.id];
+    var single = { id: m.path, path: m.path, q: m.q, why: card.why, options: card.options, current: m.current, editable: m.editable, parts: m.parts, dims: m.dims };
+    cards.splice(cards.indexOf(card) + 1, 0, single);
+    render();
+    select({ key: 'card:' + single.id, parts: single.parts, dims: single.dims });
+  }
+  var cardDone = function (card) { return card.members ? !!groupAns[card.id] && groupAns[card.id].op !== 'request' : !!changeAt(card.path); };
+  var cardAsked = function (card) { return card.members ? !!groupAns[card.id] && groupAns[card.id].op === 'request' : !cardDone(card) && !!reqFor(card.path); };
   function renderCards() {
     var box = $('#cards');
     box.textContent = '';
-    var cards = data.cards.filter(function (c) {
-      var m = /^\/sliders\/([^/]+)/.exec(c.path);
+    var shown = cards.filter(function (c) {
+      var m = c.path && /^\/sliders\/([^/]+)/.exec(c.path);
       return !m || (cfg.sliders && cfg.sliders[unesc(m[1])]); // 지운 슬라이더의 카드는 감춘다
     });
-    $('#open-n').textContent = String(cards.filter(function (c) { return !changeAt(c.path); }).length);
-    if (!cards.length) box.appendChild(el('p', { class: 'hint' }, '미정이 없어요. 고칠 것이 있으면 전체 항목을 펼치세요.'));
-    cards.forEach(function (card) {
+    $('#open-n').textContent = String(shown.filter(function (c) { return !cardDone(c); }).length);
+    if (!shown.length) box.appendChild(el('p', { class: 'hint' }, '미정이 없어요. 고칠 것이 있으면 전체 항목을 펼치세요.'));
+    shown.forEach(function (card) {
       // 값으로 답했으면 미정이 닫힌다(내가 정함). 글 요청은 AI가 옮긴 뒤에 닫히므로 아직 미정이다(요청함).
-      var done = !!changeAt(card.path), asked = !done && !!reqFor(card.path);
-      var c = el('article', { class: 'card ' + (done ? 'done' : 'open'), 'data-path': card.path, 'data-key': 'card:' + card.path });
+      var done = cardDone(card), asked = cardAsked(card);
+      var c = el('article', { class: 'card ' + (done ? 'done' : 'open'), 'data-path': card.id, 'data-key': 'card:' + card.id });
       var head = el('div', { class: 'bar' });
       head.appendChild(el('h4', {}, card.q));
       head.appendChild(el('span', { class: 'state' }, done ? '내가 정함' : asked ? '요청함' : '미정'));
       c.appendChild(head);
       c.appendChild(el('p', { class: 'why' }, 'AI 추측: ' + card.why));
-      c.appendChild(el('p', { class: 'now' }, '지금: ' + show(card.current)));
+      if (card.members) {
+        var ul = el('ul', { class: 'members' });
+        card.members.forEach(function (m) {
+          var li = el('li');
+          li.appendChild(el('span', {}, (m.part || m.path) + ' — 지금: ' + show(m.current)));
+          if (card.members.length > 1) li.appendChild(btn('따로', function () { splitOut(card, m); }, 'split'));
+          ul.appendChild(li);
+        });
+        c.appendChild(ul);
+      } else c.appendChild(el('p', { class: 'now' }, '지금: ' + show(card.current)));
       var row = el('div', { class: 'bar' });
-      card.options.forEach(function (o) {
+      card.options.forEach(function (o, i) {
         var label = isLabeled(o) ? String(o.label) : show(o);
-        row.appendChild(btn(label, function () { answerCard(card, 'set', isLabeled(o) ? o.value : o, label); }, 'opt'));
+        row.appendChild(btn(label, function () { answerCard(card, 'set', isLabeled(o) ? o.value : o, label); }, i === 0 ? 'opt rec' : 'opt'));
       });
       // 값이 아직 없으면(단위 미정) "그대로 둬"는 답이 되지 않는다
-      if (card.current !== null) row.appendChild(btn('그대로 둬', function () { answerCard(card, 'confirm', undefined, '그대로 둬'); }));
-      var draftKey = 'card:' + card.path;
-      var input = draftInput(draftKey, { placeholder: card.editable ? '직접 입력' : '어떻게 바꿀지 글로', class: 'own' });
+      var hasValue = card.members ? card.members.every(function (m) { return m.current !== null; }) : card.current !== null;
+      if (hasValue) row.appendChild(btn('그대로 둬', function () { answerCard(card, 'confirm', undefined, '그대로 둬'); }));
+      var draftKey = 'card:' + card.id;
+      var one = card.members ? card.members[0] : card;
+      var input = draftInput(draftKey, { placeholder: one.editable ? '직접 입력' : '어떻게 바꿀지 글로', class: 'own' });
       var err = el('span', { class: 'err', hidden: '' });
       row.appendChild(input);
       row.appendChild(btn('입력', function () {
@@ -387,18 +425,74 @@
         var r = parseOwn(card, t);
         if (!t || r.error) { err.textContent = r.error || '내용을 적어 주세요.'; err.hidden = false; return; }
         clearDraft(draftKey);
+        if (card.members) { answerCard(card, r.request ? 'request' : 'set', r.request ? t : r.value, t); return; }
         if (r.request) { changes = changes.filter(function (c) { return !(c.path === card.path && c.op !== 'request'); }); request(card.path, t, true); return; }
         answerCard(card, 'set', r.value, t);
       }));
       row.appendChild(err);
       c.appendChild(row);
-      var ch = changeAt(card.path), rq = reqFor(card.path);
-      if (ch || rq) c.appendChild(el('p', { class: 'now' }, '답: ' + (ch ? (ch.answer !== undefined ? ch.answer : show(ch.value)) : rq.value + ' (글로 요청)')));
-      c.addEventListener('click', function () { select({ key: 'card:' + card.path, parts: card.parts, dims: card.dims }); });
+      if (card.members) {
+        var ga = groupAns[card.id];
+        if (ga) c.appendChild(el('p', { class: 'now' }, '답: ' + ga.a + (ga.op === 'request' ? ' (글로 요청)' : '')));
+      } else {
+        var ch = changeAt(card.path), rq = reqFor(card.path);
+        if (ch || rq) c.appendChild(el('p', { class: 'now' }, '답: ' + (ch ? (ch.answer !== undefined ? ch.answer : show(ch.value)) : rq.value + ' (글로 요청)')));
+      }
+      c.addEventListener('click', function () { select({ key: 'card:' + card.id, parts: card.parts, dims: card.dims }); });
       box.appendChild(c);
     });
   }
   var reqFor = function (p) { return changes.filter(function (c) { return c.path === p && c.op === 'request'; })[0]; };
+  var isRole = function (p) { return /^\/parts\/[^/]+\/role$/.test(p); };
+  var partOf = function (p) { return unesc(p.split('/')[2]); };
+  // 묶음 답을 파츠마다 바뀐 것으로 펼친다. 역할 이름 묶음이면 '이름 번호'를 붙이되, 묶음 밖 파츠가 쓰는 같은 이름의
+  // 번호는 피해 작은 번호부터 쓴다(하나만 남았고 겹치지 않으면 번호 없이). 목록에서 따로 고친 경로는 그 값이 이긴다.
+  // 결과 역할 이름이 겹치면 { error }.
+  function groupChanges() {
+    var list = [];
+    var roles = {}; // 원래 이름 → 답을 반영한 역할 이름
+    Object.keys(cfg.parts || {}).forEach(function (n) { roles[n] = cfg.parts[n] && cfg.parts[n].role ? cfg.parts[n].role : n; });
+    cards.forEach(function (card) {
+      var ans = groupAns[card.id];
+      if (!card.members || !ans) return;
+      var members = card.members.filter(function (m) { return !changeAt(m.path) && !reqFor(m.path); });
+      var named = ans.op === 'set' && typeof ans.value === 'string' && members.length && members.every(function (m) { return isRole(m.path); });
+      if (!named) {
+        members.forEach(function (m) {
+          var c = { path: m.path, op: ans.op };
+          if (ans.op !== 'confirm') c.value = ans.value;
+          if (ans.op !== 'request') c.answer = ans.a;
+          list.push(c);
+        });
+        return;
+      }
+      var base = ans.value.replace(/\s+\d+$/, '');
+      var mine = members.map(function (m) { return partOf(m.path); });
+      var used = {}, plain = false;
+      Object.keys(roles).forEach(function (n) {
+        if (mine.indexOf(n) >= 0) return;
+        if (roles[n] === base) plain = true;
+        var mm = String(roles[n]).match(/^(.*)\s+(\d+)$/);
+        if (mm && mm[1] === base) used[mm[2]] = true;
+      });
+      var k = 0;
+      members.forEach(function (m, i) {
+        var name = base;
+        if (members.length > 1 || plain || Object.keys(used).length) {
+          do { k++; } while (used[k]);
+          name = base + ' ' + k;
+        }
+        roles[mine[i]] = name;
+        list.push({ path: m.path, op: 'set', value: name, answer: ans.a });
+      });
+    });
+    var seen = {};
+    for (var n in roles) {
+      if (seen[roles[n]]) return { error: "역할 이름 '" + roles[n] + "'이 " + seen[roles[n]] + '과 ' + n + '에서 겹쳐요. 하나를 다르게 답해 주세요.' };
+      seen[roles[n]] = n;
+    }
+    return { list: list };
+  }
 
   // ---- 전체 항목 ----
   function stateTag(p) {
@@ -477,7 +571,7 @@
       row.appendChild(el('span', { class: 'state' }, anyOpen ? '미정' : anyUser ? '내가 정함' : ''));
       row.appendChild(btn('삭제', function () { removeSlider(id); }));
       row.addEventListener('click', function () {
-        var card = data.cards.filter(function (c) { return under(c.path, p); })[0];
+        var card = cards.filter(function (c) { return c.path && under(c.path, p); })[0];
         select({ key: 'slider:' + id, parts: card ? card.parts : [], dims: card ? card.dims : (s.measure ? [{ axis: s.measure.axis, from: s.measure.from, to: s.measure.to, label: s.label || id }] : []) });
       });
       box.appendChild(row);
@@ -583,19 +677,22 @@
     renderSpec();
     renderBehaviors();
     renderRequests();
-    $('#copy').textContent = '결과 복사 (' + changes.length + ')';
+    var g = groupChanges();
+    $('#copy').textContent = '결과 복사 (' + (changes.length + (g.list ? g.list.length : 0)) + ')';
     markSelected();
   }
   $('#copy').addEventListener('click', function () {
-    var text = JSON.stringify({ ott: 'attr-edit', item: data.item, base: data.base, changes: changes }, null, 2);
+    var g = groupChanges();
     var ta = $('#result');
+    if (g.error) { ta.value = g.error; ta.hidden = false; return; }
+    var text = JSON.stringify({ ott: 'plan-page', item: data.item, base: data.base, changes: g.list.concat(changes) }, null, 2);
     ta.value = text; ta.hidden = false; ta.select();
     if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
   });
 
   render();
   initView();
-  if (data.cards.length) select({ key: 'card:' + data.cards[0].path, parts: data.cards[0].parts, dims: data.cards[0].dims });
+  if (cards.length) select({ key: 'card:' + cards[0].id, parts: cards[0].parts, dims: cards[0].dims });
 })();
 </script>
 </body>

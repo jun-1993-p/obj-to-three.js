@@ -9,6 +9,7 @@ import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as core from '../core/browser.mjs';
+import { planHash } from '../core/plan-gate.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const fixtures = path.join(root, 'tests', 'fixtures');
@@ -44,6 +45,13 @@ export function project(fixture, edit, { hash = true } = {}) {
   if (hash) ctx.cfg.model.hash = sha(objPath);
   fs.writeFileSync(cfgPath, JSON.stringify(ctx.cfg, null, 2));
   return dir;
+}
+
+// ott-plan의 완료 관문(finish)을 통과한 것처럼: 미정을 지우고 계획 몫 해시를 plan.done에 적는다.
+// 관문의 질문 내용은 plan 시험이 따로 본다. 여기서는 그 뒤 단계 시험의 출발점만 만든다.
+export function planDone(cfg) {
+  for (const [p, m] of Object.entries(cfg.marks ?? {})) if (m?.open !== undefined) delete cfg.marks[p];
+  cfg.plan = { ...(cfg.plan ?? {}), done: planHash(cfg) };
 }
 
 // 프로젝트 안의 core/ott.mjs로 돌린다(사용자가 하는 그대로)
@@ -261,6 +269,7 @@ export async function builtProject(skills = ['ott-setup', 'ott-spec', 'ott-build
   const dir = project('sized-table', ({ cfg }) => {
     cfg.instruction = '지시대로 조절';
     cfg.layout = { from: 'skill', changes: [] };
+    planDone(cfg);
   });
   writeManifest(path.join(dir, 'core'));
   for (const s of skills) fs.cpSync(path.join(root, 'skills', s), path.join(skillsIn(dir), s), { recursive: true });

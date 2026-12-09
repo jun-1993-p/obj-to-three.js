@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { filesUnder, ott, ottHome, project, root } from './helpers.mjs';
+import { filesUnder, ott, ottHome, planDone, project, root } from './helpers.mjs';
 import { writeManifest } from '../core/manifest.mjs';
 
 const skills = (dir) => path.join(dir, '.claude', 'skills');
@@ -41,6 +41,7 @@ function builtProject({ ext } = {}) {
       cfg.extensions = [{ file: 'ext/same.js', parts: ['상판'] }];
       files['ext/same.js'] = ext;
     }
+    planDone(cfg);
   });
   writeManifest(path.join(dir, 'core')); // ott-setup이 설치할 때처럼
   for (const s of ['ott-setup', 'ott-spec', 'ott-build', 'ott-review']) fs.cpSync(path.join(root, 'skills', s), path.join(skills(dir), s), { recursive: true });

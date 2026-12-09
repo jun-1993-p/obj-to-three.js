@@ -10,6 +10,7 @@
 //       edit <고침.json>   ott-build가 고칠 수 있는 것만 config.json과 설정 블록에 함께 쓴다:
 //                          bands(통째), builtins의 points(기준점), extensions(통째). 그 밖은 거절하고 ott-plan으로 보낸다.
 //                          spec.md는 다시 만들되 글이 그대로인 항목의 체크·상태는 남긴다. 끝에 check를 돌린다.
+//       save-screen        프로젝트 screen/을 전역 ~/.ott/screen/으로 통째로 저장한다(사람이 저장하겠다고 할 때만).
 // 체크 표시는 이 스크립트만 쓴다(손으로 고치지 않는다). 고정 코드는 프로젝트의 core/(ott-setup이 설치)를 불러 쓴다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -252,14 +253,36 @@ function edit(core, file) {
   return 0;
 }
 
+// 프로젝트 screen/을 전역 기본 레이아웃(~/.ott/screen/)으로 저장한다(사람이 저장하겠다고 할 때만). 옛 전역 화면은 통째로 바뀐다.
+// 다른 프로젝트에서 쓸 수 없는 화면(index.html·ott:core 자리·약속 번호)은 저장하지 않는다.
+async function saveScreen() {
+  const home = await import(pathToFileURL(path.join(dir, 'core', 'home.mjs')).href);
+  const screen = path.join(dir, 'screen');
+  if (!fs.existsSync(screen)) fail('screen/이 없어요. 화면을 반영(start)한 뒤에 저장하세요. 아무것도 하지 않았어요.');
+  let problem;
+  try {
+    problem = home.screenUnusable(screen, home.coreContract(path.join(dir, 'core')));
+  } catch (e) {
+    fail(`${e.message} 아무것도 하지 않았어요.`);
+  }
+  if (problem) fail(`screen/을 다른 프로젝트에서 쓸 수 없어 저장하지 않았어요: ${problem}.`);
+  const target = path.join(home.ottHome(), 'screen');
+  fs.rmSync(target, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(screen, target, { recursive: true });
+  console.log(`screen/을 전역 기본 레이아웃(${target})으로 저장했어요. 다음 프로젝트부터 이것으로 시작해요(이미 있는 프로젝트는 그대로예요).`);
+  return 0;
+}
+
 const core = await loadCore();
 if (command === 'start') await start(core);
+else if (command === 'save-screen') process.exitCode = await saveScreen();
 else if (command === 'verify') process.exitCode = verify(core, rest[1]).errors ? 1 : 0;
 else if (command === 'tick') process.exitCode = tick(core, rest[1]);
 else if (command === 'stop') stop(core, rest[1], rest.slice(2).join(' '));
 else if (command === 'edit') process.exitCode = edit(core, rest[1]);
 else {
   console.error('사용법: node <스킬>/scripts/build.mjs <명령> <프로젝트 폴더> [인자]');
-  console.error('       명령: start | verify <번호> | tick <번호> | stop <번호> <이유> | edit <고침.json>  (예: tick . 3)');
+  console.error('       명령: start | verify <번호> | tick <번호> | stop <번호> <이유> | edit <고침.json> | save-screen  (예: tick . 3)');
   process.exitCode = 2;
 }

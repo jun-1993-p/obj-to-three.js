@@ -102,28 +102,34 @@ test('facts: 전역 폴더가 없거나 색인이 깨졌으면 빈 기본값으�
   assert.match(f.layout.global.problem, /index\.html/);
 });
 
-test('preview: screen/이 없으면 기본 레이아웃을 복사하고 plan-preview/에 열어 볼 조절기를 굽는다(lib/는 만들지 않는다)', () => {
+// 미리보기 폴더에 든 화면 파일(조립이 넣는 고정 코드·모델·설정을 뺀 것)
+const PREVIEW_BUILT = ['three.min.js', 'engine.js', 'viewer.js', 'model.js', 'config.js', 'ott-build.json'];
+const previewScreen = (dir) => filesUnder(path.join(dir, 'plan-preview')).filter((f) => !PREVIEW_BUILT.includes(f)).sort();
+
+test('preview: screen/이 없으면 기본 레이아웃을 복사하지 않고 그대로 plan-preview/에 굽는다(screen/·lib/는 만들지 않는다)', () => {
   const dir = plannedProject();
   const r = plan(dir, ['preview', dir]);
   assert.equal(r.status, 0, r.out);
-  assert.deepEqual(filesUnder(path.join(dir, 'screen')).sort(), filesUnder(DEFAULT).sort());
+  assert.ok(!fs.existsSync(path.join(dir, 'screen')));
+  assert.deepEqual(previewScreen(dir), filesUnder(DEFAULT).sort());
   const html = fs.readFileSync(path.join(dir, 'plan-preview', 'index.html'), 'utf8');
   assert.match(html, /<script src="viewer\.js"/);
   assert.ok(fs.existsSync(path.join(dir, 'plan-preview', 'model.js')));
   assert.ok(!fs.existsSync(path.join(dir, 'lib')));
   assert.ok(r.out.includes(path.join(dir, 'plan-preview', 'index.html')), r.out);
-  assert.match(r.out, /기본 레이아웃/);
 });
 
-test('preview: 전역 화면이 쓸 수 있으면 그것으로 시작하고, 약속 번호가 다르면 알린 뒤 스킬 기본값으로 시작한다', () => {
+test('preview: 전역 화면이 쓸 수 있으면 그것을, 약속 번호가 다르면 알린 뒤 스킬 기본값을 굽는다(복사 없음)', () => {
   let dir = plannedProject();
   let r = plan(dir, ['preview', dir], { OTT_HOME: ottHome({ 'screen/index.html': page, 'screen/mine.js': script(1) }) });
   assert.equal(r.status, 0, r.out);
-  assert.deepEqual(filesUnder(path.join(dir, 'screen')).sort(), ['index.html', 'mine.js']);
+  assert.deepEqual(previewScreen(dir), ['index.html', 'mine.js']);
+  assert.ok(!fs.existsSync(path.join(dir, 'screen')));
   dir = plannedProject();
   r = plan(dir, ['preview', dir], { OTT_HOME: ottHome({ 'screen/index.html': page, 'screen/mine.js': script(7) }) });
   assert.equal(r.status, 0, r.out);
-  assert.deepEqual(filesUnder(path.join(dir, 'screen')).sort(), filesUnder(DEFAULT).sort());
+  assert.deepEqual(previewScreen(dir), filesUnder(DEFAULT).sort());
+  assert.ok(!fs.existsSync(path.join(dir, 'screen')));
   assert.match(r.out, /\[알림\].*약속 7/);
 });
 
@@ -247,13 +253,25 @@ test('case: 색인에 없는 사례, 모르는 선택, 약속 번호가 다른 �
   assert.equal(plan(dir, ['case', dir, 'case.json'], { OTT_HOME: home }).status, 0);
 });
 
-test('save-screen: 프로젝트 screen/을 전역 ~/.ott/screen/으로 통째로 저장하고, 다음 프로젝트의 build가 그것을 쓴다', () => {
+// 전역 화면 저장은 ott-build의 몫이다(화면 파일을 반영한 뒤에만 저장할 화면이 있다)
+const buildSkill = (dir, args, env = {}) => {
+  fs.cpSync(path.join(root, 'skills', 'ott-build'), path.join(dir, '.claude', 'skills', 'ott-build'), { recursive: true });
+  const r = spawnSync(process.execPath, [path.join(dir, '.claude', 'skills', 'ott-build', 'scripts', 'build.mjs'), ...args], { encoding: 'utf8', cwd: dir, env: { ...process.env, ...env } });
+  return { status: r.status, out: r.stdout + r.stderr };
+};
+
+test('ott-plan에는 save-screen이 없다(화면 코드를 내보내지 않는다)', () => {
+  const dir = plannedProject();
+  assert.equal(plan(dir, ['save-screen', dir]).status, 2);
+});
+
+test('save-screen(ott-build): 프로젝트 screen/을 전역 ~/.ott/screen/으로 통째로 저장하고, 다음 프로젝트의 build가 그것을 쓴다', () => {
   const dir = plannedProject();
   const home = ottHome({ 'screen/old.css': 'x' });
   fs.mkdirSync(path.join(dir, 'screen'));
   fs.writeFileSync(path.join(dir, 'screen', 'index.html'), page);
   fs.writeFileSync(path.join(dir, 'screen', 'mine.js'), script(1));
-  const r = plan(dir, ['save-screen', dir], { OTT_HOME: home });
+  const r = buildSkill(dir, ['save-screen', dir], { OTT_HOME: home });
   assert.equal(r.status, 0, r.out);
   assert.deepEqual(filesUnder(path.join(home, 'screen')).sort(), ['index.html', 'mine.js']);
   const next = plannedProject();
@@ -262,26 +280,23 @@ test('save-screen: 프로젝트 screen/을 전역 ~/.ott/screen/으로 통째로
   assert.deepEqual(filesUnder(path.join(next, 'screen')).sort(), ['index.html', 'mine.js']);
 });
 
-test('save-screen: screen/이 없거나 다른 프로젝트에서 쓸 수 없으면(약속 번호가 다름) 저장하지 않는다', () => {
+test('save-screen(ott-build): screen/이 없거나 다른 프로젝트에서 쓸 수 없으면(약속 번호가 다름) 저장하지 않는다', () => {
   const home = ottHome({ 'screen/index.html': page, 'screen/mine.js': script(1) });
   let dir = plannedProject();
-  let r = plan(dir, ['save-screen', dir], { OTT_HOME: home });
+  let r = buildSkill(dir, ['save-screen', dir], { OTT_HOME: home });
   assert.notEqual(r.status, 0, r.out);
   dir = plannedProject();
   fs.mkdirSync(path.join(dir, 'screen'));
   fs.writeFileSync(path.join(dir, 'screen', 'index.html'), page);
   fs.writeFileSync(path.join(dir, 'screen', 'mine.js'), script(3));
-  r = plan(dir, ['save-screen', dir], { OTT_HOME: home });
+  r = buildSkill(dir, ['save-screen', dir], { OTT_HOME: home });
   assert.notEqual(r.status, 0, r.out);
   assert.match(r.out, /약속 3/);
   assert.equal(fs.readFileSync(path.join(home, 'screen', 'mine.js'), 'utf8'), script(1));
 });
 
-test('화면 안내(연결 약속)는 스킬의 참고 파일로 분리돼 있고 저장소 docs/와 같다(다르면 npm run skill)', () => {
-  for (const doc of ['screen.md', 'channel.md']) {
-    assert.equal(sha(path.join(skillSrc, 'references', doc)), sha(path.join(root, 'docs', doc)), doc);
-  }
+test('ott-plan은 화면 파일을 고치지 않아 화면 연결 약속 문서를 갖지 않는다', () => {
+  for (const doc of ['screen.md', 'channel.md']) assert.ok(!fs.existsSync(path.join(skillSrc, 'references', doc)), doc);
   const skill = fs.readFileSync(path.join(skillSrc, 'SKILL.md'), 'utf8');
-  assert.match(skill, /\(references\/screen\.md\)/);
-  assert.doesNotMatch(skill, /OTT\.start/); // 약속 내용은 SKILL.md에 없고 참고 파일에만 있다
+  assert.doesNotMatch(skill, /references\/screen\.md|OTT\.start/);
 });

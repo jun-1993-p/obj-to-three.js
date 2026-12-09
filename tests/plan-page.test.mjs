@@ -1,13 +1,13 @@
-// ott-attr-edit 스크립트: 셋업·계획을 마친 프로젝트에 복사해 설치한 스킬 폴더에서 사용자가 하는 그대로 돌린다.
+// ott-plan의 계획 페이지(page.mjs): 셋업·계획을 마친 프로젝트에 복사해 설치한 스킬 폴더에서 사용자가 하는 그대로 돌린다.
 // 사람이 페이지에서 하는 일(결과 복사 JSON)은 시험이 손으로 쓴 result.json으로 대신하고, 페이지 자체는 헤드리스로 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { browser, drewSomething, dumpDom, fileUrl, ott, project, root, screenshot, sha } from './helpers.mjs';
+import { browser, drewSomething, dumpDom, fileUrl, project, root, screenshot, sha } from './helpers.mjs';
 
-const skillSrc = path.join(root, 'skills', 'ott-attr-edit');
+const skillSrc = path.join(root, 'skills', 'ott-plan');
 
 // 계획을 마친 의자 프로젝트: 높이 구간·슬라이더, 등받이 이름과 높이 상한이 미정, 좌판 이름은 사람이 정함.
 function newProject(edit) {
@@ -23,28 +23,28 @@ function newProject(edit) {
     };
     edit?.(cfg);
   });
-  fs.cpSync(skillSrc, path.join(dir, '.claude', 'skills', 'ott-attr-edit'), { recursive: true });
+  fs.cpSync(skillSrc, path.join(dir, '.claude', 'skills', 'ott-plan'), { recursive: true });
   return dir;
 }
 
-const attr = (dir, ...args) => {
-  const script = path.join(dir, '.claude', 'skills', 'ott-attr-edit', 'scripts', 'attr-edit.mjs');
+const page = (dir, ...args) => {
+  const script = path.join(dir, '.claude', 'skills', 'ott-plan', 'scripts', 'page.mjs');
   const r = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd: dir });
   return { status: r.status, out: r.stdout + r.stderr };
 };
 const readJson = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
 const writeJson = (dir, rel, v) => fs.writeFileSync(path.join(dir, rel), JSON.stringify(v, null, 2));
 const configHash = (dir) => sha(path.join(dir, 'config.json'));
-// attr-edit.html 안의 페이지 자료(<script id="attr-data" type="application/json">)
-const pageData = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'attr-edit.html'), 'utf8')
-  .match(/<script id="attr-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+// plan-page.html 안의 페이지 자료(<script id="page-data" type="application/json">)
+const pageData = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'plan-page.html'), 'utf8')
+  .match(/<script id="page-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
 
 test('bake: config.json과 모델(lib/model.js와 같은 것)·three.js를 한 HTML에 굽는다(밖의 파일을 읽지 않음)', () => {
   const dir = newProject();
-  const r = attr(dir, 'bake', dir);
+  const r = page(dir, 'bake', dir);
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /attr-edit\.html/);
-  const html = fs.readFileSync(path.join(dir, 'attr-edit.html'), 'utf8');
+  assert.match(r.out, /plan-page\.html/);
+  const html = fs.readFileSync(path.join(dir, 'plan-page.html'), 'utf8');
   assert.ok(!/<script[^>]+src=|<link[^>]+href=/.test(html), '옆 파일을 읽어요'); // 서버·인터넷·옆 파일 없이 열린다
   assert.ok(html.includes(fs.readFileSync(path.join(root, 'core', 'three.min.js'), 'utf8').trim()));
   const d = pageData(dir);
@@ -65,16 +65,16 @@ test('bake: config.json과 모델(lib/model.js와 같은 것)·three.js를 한 H
 
 test('apply: 답한 미정 경로만 marks에서 open → user로 바뀌고, 고친 값은 user로 남으며 답하지 않은 미정은 그대로다', () => {
   const dir = newProject();
-  attr(dir, 'bake', dir);
+  page(dir, 'bake', dir);
   const base = pageData(dir).base;
   writeJson(dir, 'result.json', {
-    ott: 'attr-edit', item: 'test-chair', base,
+    ott: 'plan-page', item: 'test-chair', base,
     changes: [
       { path: '/parts/등받이/role', op: 'set', value: '칸막이', answer: '칸막이' },
       { path: '/sliders/height/min', op: 'set', value: 650 },
     ],
   });
-  const r = attr(dir, 'apply', dir, 'result.json');
+  const r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 0, r.out);
   const cfg = readJson(dir, 'config.json');
   assert.equal(cfg.parts.등받이.role, '칸막이');
@@ -89,12 +89,12 @@ test('apply: 답한 미정 경로만 marks에서 open → user로 바뀌고, 고
 
 test('apply: "그대로 둬"(confirm)는 값을 두고 표시만 user로 바꾸며, base가 지금 config.json과 다르면 알린다', () => {
   const dir = newProject();
-  attr(dir, 'bake', dir);
+  page(dir, 'bake', dir);
   writeJson(dir, 'result.json', {
-    ott: 'attr-edit', item: 'test-chair', base: 'f'.repeat(64),
+    ott: 'plan-page', item: 'test-chair', base: 'f'.repeat(64),
     changes: [{ path: '/sliders/height/max', op: 'confirm', answer: '그대로 둬' }],
   });
-  const r = attr(dir, 'apply', dir, 'result.json');
+  const r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /\[알림\] \/: 페이지를 구운 뒤 config\.json이 바뀌었어요/);
   const cfg = readJson(dir, 'config.json');
@@ -106,25 +106,25 @@ test('apply: 내부값(구간 좌표 등)을 set하면 오류로 아무것도 �
   const dir = newProject();
   const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
   writeJson(dir, 'result.json', {
-    ott: 'attr-edit', item: 'test-chair', base: configHash(dir),
+    ott: 'plan-page', item: 'test-chair', base: configHash(dir),
     changes: [
       { path: '/sliders/height/max', op: 'set', value: 1000 },
       { path: '/bands/height/range', op: 'set', value: [5, 35] },
     ],
   });
-  let r = attr(dir, 'apply', dir, 'result.json');
+  let r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 1);
   assert.match(r.out, /\[오류\] \/bands\/height\/range: 내부값이라 직접 고치지 않아요\. 어떻게 바꿀지 request\(글로 요청\)로 적으세요\./);
   assert.equal(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'), before);
 
   writeJson(dir, 'result.json', {
-    ott: 'attr-edit', item: 'test-chair', base: configHash(dir),
+    ott: 'plan-page', item: 'test-chair', base: configHash(dir),
     changes: [
       { path: '/bands/height', op: 'request', value: '다리 가운데 구간을 5~35로 넓혀 주세요' },
       { path: '/', op: 'request', value: '팔걸이 높이도 조절하고 싶어요' },
     ],
   });
-  r = attr(dir, 'apply', dir, 'result.json');
+  r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /- \/bands\/height: 다리 가운데 구간을 5~35로 넓혀 주세요/);
   assert.match(r.out, /- \/: 팔걸이 높이도 조절하고 싶어요/);
@@ -137,30 +137,32 @@ test('apply: 미정 항목에는 AI가 낸 후보 값이면 내부값도 set할 
     cfg.marks['/sliders/height/also'] = { open: '함께 바뀔 치수가 없어 보여요.', options: [{ label: '따로', value: [] }] };
   });
   writeJson(dir, 'result.json', { changes: [{ path: '/sliders/height/also', op: 'set', value: [{ adjust: 'x' }] }] });
-  assert.equal(attr(dir, 'apply', dir, 'result.json').status, 1);
+  assert.equal(page(dir, 'apply', dir, 'result.json').status, 1);
   writeJson(dir, 'result.json', { changes: [{ path: '/sliders/height/also', op: 'set', value: [], answer: '따로' }] });
-  const r = attr(dir, 'apply', dir, 'result.json');
+  const r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 0, r.out);
   assert.equal(readJson(dir, 'config.json').marks['/sliders/height/also'].user.a, '따로');
 });
 
-test('apply: 고친 뒤 ott-spec을, 이미 구현했으면(lib/) 이어서 ott-build를 다시 부르라고 안내하고 스스로 부르지 않는다', () => {
+test('apply: 끝에 check와 부수 효과 표를 찍고, 다음은 같은 ott-plan 흐름(merge·라운드·finish)이라고 안내하며 다른 스킬을 부르지 않는다', () => {
   const dir = newProject();
-  const result = { changes: [{ path: '/sliders/height/step', op: 'set', value: 5 }] };
-  writeJson(dir, 'result.json', result);
-  let r = attr(dir, 'apply', dir, 'result.json');
+  writeJson(dir, 'result.json', { changes: [{ path: '/sliders/height/step', op: 'set', value: 5 }] });
+  const r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /다음 단계: ott-spec을 다시 부르세요/);
-  assert.doesNotMatch(r.out, /ott-build/);
+  assert.match(r.out, /부수 효과 표/);
+  assert.match(r.out, /다음: ott-plan을 이어 가세요.*finish/);
+  assert.doesNotMatch(r.out, /ott-spec|ott-build/);
   assert.equal(fs.existsSync(path.join(dir, 'spec.md')), false); // 자동 실행 없음
+});
 
-  assert.equal(ott('build', dir).status, 0);
-  const lib = fs.readFileSync(path.join(dir, 'lib', 'config.js'), 'utf8');
-  writeJson(dir, 'result.json', { changes: [{ path: '/sliders/height/step', op: 'set', value: 20 }] });
-  r = attr(dir, 'apply', dir, 'result.json');
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /다음 단계: ott-spec을 다시 부르고, 이미 구현했으니 이어서 ott-build를 다시 부르세요/);
-  assert.equal(fs.readFileSync(path.join(dir, 'lib', 'config.js'), 'utf8'), lib);
+test('apply: 레이아웃·사례·계획 기록(/plan)은 페이지 결과로 고치지 않는다', () => {
+  const dir = newProject();
+  const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
+  writeJson(dir, 'result.json', { changes: [{ path: '/plan/done', op: 'set', value: 'x' }] });
+  const r = page(dir, 'apply', dir, 'result.json');
+  assert.equal(r.status, 1);
+  assert.match(r.out, /\[오류\] \/plan\/done: /);
+  assert.equal(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'), before);
 });
 
 test('apply: 슬라이더를 지우면 그 아래 marks도 지우고, 더하면 사람이 정한 이름·범위·간격은 user로, 재는 곳·늘이는 곳은 미정으로 남긴다', () => {
@@ -171,7 +173,7 @@ test('apply: 슬라이더를 지우면 그 아래 marks도 지우고, 더하면 
       { path: '/sliders/seat', op: 'add', value: { label: '좌판 높이', min: 400, max: 500, step: 10, what: '바닥에서 좌판 윗면까지' } },
     ],
   });
-  const r = attr(dir, 'apply', dir, 'result.json');
+  const r = page(dir, 'apply', dir, 'result.json');
   const cfg = readJson(dir, 'config.json');
   assert.equal(cfg.sliders.height, undefined);
   assert.equal(cfg.marks['/sliders/height/max'], undefined);
@@ -186,7 +188,7 @@ test('apply: 슬라이더를 지우면 그 아래 marks도 지우고, 더하면 
   // 없는 슬라이더를 지우거나 있는 id로 더하면 아무것도 쓰지 않는다
   const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
   writeJson(dir, 'result.json', { changes: [{ path: '/sliders/none', op: 'remove' }, { path: '/sliders/seat', op: 'add', value: { label: 'x', min: 1, max: 2 } }] });
-  const bad = attr(dir, 'apply', dir, 'result.json');
+  const bad = page(dir, 'apply', dir, 'result.json');
   assert.equal(bad.status, 1);
   assert.match(bad.out, /\[오류\] \/sliders\/none: /);
   assert.match(bad.out, /\[오류\] \/sliders\/seat: /);
@@ -195,7 +197,7 @@ test('apply: 슬라이더를 지우면 그 아래 marks도 지우고, 더하면 
 
 // 사람 대신 페이지를 조작하는 프로브. 결과는 <pre id="probe">에 base64 JSON으로 적는다.
 async function probePage(dir, body) {
-  const page = path.join(dir, 'attr-edit.html');
+  const file = path.join(dir, 'plan-page.html');
   const probe = `<script>(async function () {
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var q = function (s, root) { return (root || document).querySelector(s); };
@@ -209,16 +211,16 @@ async function probePage(dir, body) {
     var pre = document.createElement('pre'); pre.id = 'probe'; pre.textContent = btoa(unescape(encodeURIComponent(JSON.stringify(out))));
     document.body.appendChild(pre);
   })();</script>`;
-  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace(/<\/body>(?![\s\S]*<\/body>)/, probe + '</body>'));
-  const dom = await dumpDom(fileUrl(page), [1280, 900]);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/<\/body>(?![\s\S]*<\/body>)/, probe + '</body>'));
+  const dom = await dumpDom(fileUrl(file), [1280, 900]);
   return JSON.parse(Buffer.from(dom.match(/<pre id="probe">([^<]*)<\/pre>/)[1], 'base64').toString('utf8'));
 }
 
-test('수정 페이지: file://로 열려 3D가 그려지고, 미정 카드가 먼저 보이며 전체 항목은 접혀 있다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
+test('계획 페이지: file://로 열려 3D가 그려지고, 미정 카드가 먼저 보이며 전체 항목은 접혀 있다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
   const dir = newProject();
-  attr(dir, 'bake', dir);
-  const page = path.join(dir, 'attr-edit.html');
-  assert.ok(drewSomething(await screenshot(fileUrl(page), [1000, 800])) > 0.02, '3D가 비었어요');
+  page(dir, 'bake', dir);
+  const file = path.join(dir, 'plan-page.html');
+  assert.ok(drewSomething(await screenshot(fileUrl(file), [1000, 800])) > 0.02, '3D가 비었어요');
   const out = await probePage(dir, `
     out.view = document.body.getAttribute('data-view');
     out.cards = qa('#cards .card').map(function (c) { return { path: c.getAttribute('data-path'), open: c.classList.contains('open'), shown: c.getBoundingClientRect().height > 0 }; });
@@ -255,12 +257,12 @@ test('수정 페이지: file://로 열려 3D가 그려지고, 미정 카드가 �
   assert.deepEqual(out.behaviors, ['높이를 최대로 해도 등받이가 좌판 위에 붙어 있다.']);
 });
 
-test('수정 페이지: 카드 답·범위 수정·슬라이더 추가·삭제·요청을 "결과 복사"하면 바꾼 것만 담기고 apply가 반영한다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
+test('계획 페이지: 카드 답·범위 수정·슬라이더 추가·삭제·요청을 "결과 복사"하면 바꾼 것만 담기고 apply가 반영한다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
   const dir = newProject((cfg) => {
     cfg.bands.depth = { axis: 'y', range: [-10, 10], grow: 'depth', moves: 'after', label: '좌판 가운데' };
     cfg.sliders.depth = { label: '깊이', measure: { axis: 'y', from: -20, to: 20 }, adjust: 'depth', min: 300, max: 600, step: 10 };
   });
-  attr(dir, 'bake', dir);
+  page(dir, 'bake', dir);
   const out = await probePage(dir, `
     button(card('/parts/등받이/role'), '칸막이').click(); await sleep(20);
     out.answered = card('/parts/등받이/role').querySelector('.state').textContent;
@@ -289,7 +291,7 @@ test('수정 페이지: 카드 답·범위 수정·슬라이더 추가·삭제·
   assert.equal(out.answered, '내가 정함');
   assert.equal(out.bandInputs, 0);
   const res = JSON.parse(out.result);
-  assert.equal(res.ott, 'attr-edit');
+  assert.equal(res.ott, 'plan-page');
   assert.equal(res.item, 'test-chair');
   assert.equal(res.base, configHash(dir));
   assert.equal(res.format, undefined);
@@ -304,7 +306,7 @@ test('수정 페이지: 카드 답·범위 수정·슬라이더 추가·삭제·
   ]);
   assert.match(out.count, /7/);
   fs.writeFileSync(path.join(dir, 'result.json'), out.result);
-  const r = attr(dir, 'apply', dir, 'result.json');
+  const r = page(dir, 'apply', dir, 'result.json');
   assert.doesNotMatch(r.out, /config\.json을 고치지 않았어요/, r.out);
   const cfg = readJson(dir, 'config.json');
   assert.equal(cfg.parts.등받이.role, '칸막이');
@@ -314,25 +316,24 @@ test('수정 페이지: 카드 답·범위 수정·슬라이더 추가·삭제·
   assert.equal(cfg.sliders.seat.label, '좌판 높이');
 });
 
-test('SKILL.md: 표준 앞머리와 모델 호출 금지, 결과 반영과 다음 단계(ott-spec → ott-build) 안내가 있다', () => {
+test('SKILL.md(ott-plan): 계획 페이지 굽기·반영과, 반영 뒤 같은 흐름으로 관문까지 가는 안내가 있다', () => {
   const md = fs.readFileSync(path.join(skillSrc, 'SKILL.md'), 'utf8');
-  assert.match(md, /^---\nname: ott-attr-edit\ndescription: .+\ndisable-model-invocation: true\n---\n/);
-  assert.match(md, /scripts\/attr-edit\.mjs bake/);
-  assert.match(md, /scripts\/attr-edit\.mjs apply/);
-  assert.match(md, /네가 부르지 않는다/);
-  assert.match(md, /다음 단계: 사람 호출 — `ott-spec`/);
+  assert.match(md, /scripts\/page\.mjs bake/);
+  assert.match(md, /scripts\/page\.mjs apply/);
+  assert.match(md, /plan-page\.html/);
+  assert.doesNotMatch(md, /plan\.mjs cards|plan-cards/);
 });
 
 test('bake·apply: core/가 없으면 ott-setup부터 하라고 하고 아무것도 쓰지 않는다', () => {
   const dir = newProject();
   fs.rmSync(path.join(dir, 'core'), { recursive: true });
-  const r = attr(dir, 'bake', dir);
+  const r = page(dir, 'bake', dir);
   assert.equal(r.status, 1);
   assert.match(r.out, /ott-setup/);
-  assert.equal(fs.existsSync(path.join(dir, 'attr-edit.html')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'plan-page.html')), false);
   const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
   writeJson(dir, 'result.json', { changes: [{ path: '/sliders/height/step', op: 'set', value: 5 }] });
-  const a = attr(dir, 'apply', dir, 'result.json');
+  const a = page(dir, 'apply', dir, 'result.json');
   assert.equal(a.status, 1);
   assert.match(a.out, /ott-setup/);
   assert.equal(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'), before);
@@ -341,10 +342,10 @@ test('bake·apply: core/가 없으면 ott-setup부터 하라고 하고 아무것
 test('bake: OBJ가 config.json의 해시와 다르면 굽지 않는다', () => {
   const dir = newProject();
   fs.appendFileSync(path.join(dir, 'obj', 'test-chair.obj'), '\nv 0 0 0\n');
-  const r = attr(dir, 'bake', dir);
+  const r = page(dir, 'bake', dir);
   assert.equal(r.status, 1);
   assert.match(r.out, /OBJ가 바뀌었어요.*ott-setup/);
-  assert.equal(fs.existsSync(path.join(dir, 'attr-edit.html')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'plan-page.html')), false);
 });
 
 test('apply: 앞의 바뀐 것을 반영한 상태로 다음 것을 검사한다(지운 슬라이더를 고치거나 같은 id를 두 번 더하면 오류)', () => {
@@ -358,7 +359,7 @@ test('apply: 앞의 바뀐 것을 반영한 상태로 다음 것을 검사한다
       { path: '/sliders/seat', op: 'add', value: { label: 'b', min: 1, max: 2 } },
     ],
   });
-  const r = attr(dir, 'apply', dir, 'result.json');
+  const r = page(dir, 'apply', dir, 'result.json');
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, /\[오류\] \/sliders\/height\/min: /);
   assert.match(r.out, /\[오류\] \/sliders\/seat: 이미 있는 슬라이더/);
@@ -366,13 +367,13 @@ test('apply: 앞의 바뀐 것을 반영한 상태로 다음 것을 검사한다
   assert.equal(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'), before);
 });
 
-test('수정 페이지: 내부값 미정 카드의 직접 입력은 글 요청이 되고, 요청이나 값 없는 "그대로 둬"는 "내가 정함"으로 보이지 않는다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
+test('계획 페이지: 내부값 미정 카드의 직접 입력은 글 요청이 되고, 요청이나 값 없는 "그대로 둬"는 "내가 정함"으로 보이지 않는다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
   const dir = newProject((cfg) => {
     cfg.model.unit = null;
     cfg.marks['/model/unit'] = { open: '높이 85가 cm면 맞아요.', options: ['cm', 'mm'] };
     cfg.marks['/bands/height/range'] = { open: '다리 가운데로 잡았어요.', options: [] };
   });
-  attr(dir, 'bake', dir);
+  page(dir, 'bake', dir);
   const out = await probePage(dir, `
     var band = card('/bands/height/range');
     out.keepUnit = !!button(card('/model/unit'), '그대로 둬');
@@ -400,5 +401,66 @@ test('수정 페이지: 내부값 미정 카드의 직접 입력은 글 요청�
     { path: '/sliders/height/max', op: 'set', value: 1000, answer: '1000' },
   ]);
   fs.writeFileSync(path.join(dir, 'result.json'), out.result);
-  assert.doesNotMatch(attr(dir, 'apply', dir, 'result.json').out, /\[오류\]/);
+  assert.doesNotMatch(page(dir, 'apply', dir, 'result.json').out, /\[오류\]/);
+});
+
+test('bake: 첫 후보부터 3개까지, group이 같은 미정은 카드 하나(members)로 묶고, 묶음 전체 경로(/follows)의 질문도 만든다', () => {
+  const dir = newProject((cfg) => {
+    for (const n of ['다리 1', '다리 2', '다리 3', '다리 4']) cfg.marks[`/parts/${n}/role`] = { open: '네 귀퉁이 기둥이라 다리로 봤어요.', options: ['다리', '기둥'], group: 'legs' };
+    cfg.marks['/sliders/height/max'].options = [1100, 1000, 900, 800];
+    cfg.follows = {};
+    cfg.marks['/follows'] = { open: '함께 바뀌는 치수가 없어 보여요.', options: [{ label: '표시 안 함', value: {} }] };
+  });
+  assert.equal(page(dir, 'bake', dir).status, 0);
+  const d = pageData(dir);
+  const legs = d.cards.find((c) => c.members);
+  assert.equal(legs.id, 'group:legs');
+  assert.deepEqual(legs.members.map((m) => m.path), ['/parts/다리 1/role', '/parts/다리 2/role', '/parts/다리 3/role', '/parts/다리 4/role']);
+  assert.deepEqual(legs.parts, ['다리 1', '다리 2', '다리 3', '다리 4']);
+  assert.equal(legs.members[0].q, "'다리 1'는 어떤 파츠예요?");
+  assert.equal(d.cards.find((c) => c.path === '/sliders/height/max').options.length, 3);
+  assert.equal(d.cards.find((c) => c.path === '/follows').q, '따라 바뀌는 치수(슬라이더를 움직이면 함께 바뀌는 길이)를 화면에 이대로 보일까요?');
+});
+
+test('계획 페이지: 첫 후보는 추천으로 보이고, 묶음 카드는 "따로" 빼낼 수 있으며 역할 이름에 번호를 붙여 펼친다', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
+  const dir = newProject((cfg) => {
+    for (const n of ['다리 1', '다리 2', '다리 3', '다리 4']) cfg.marks[`/parts/${n}/role`] = { open: '기둥이라 다리로 봤어요.', options: ['다리', '기둥'], group: 'legs' };
+  });
+  page(dir, 'bake', dir);
+  // 다리 묶음에서 '다리 4'를 빼내 '그대로 둬', 남은 묶음은 '기둥'(번호 1~3), 높이 상한은 추천 후보
+  const out = await probePage(dir, `
+    var opts = qa('.opt', card('group:legs'));
+    out.rec = opts.map(function (b) { return b.classList.contains('rec'); });
+    out.recMark = getComputedStyle(opts[0], '::after').content;
+    out.recBg = [getComputedStyle(opts[0]).backgroundColor, getComputedStyle(opts[1]).backgroundColor];
+    qa('.split', card('group:legs'))[3].click(); await sleep(20);
+    button(card('group:legs'), '기둥').click(); await sleep(20);
+    out.groupState = card('group:legs').querySelector('.state').textContent;
+    button(card('/parts/다리 4/role'), '그대로 둬').click(); await sleep(20);
+    button(card('/sliders/height/max'), '1100').click(); await sleep(20);
+    out.count = q('#copy').textContent;
+    q('#copy').click(); await sleep(20);
+    out.result = q('#result').value;
+  `);
+  assert.equal(out.error, undefined, out.error);
+  assert.deepEqual(out.rec, [true, false]); // 첫 후보만 추천
+  assert.match(out.recMark, /추천/); // 색만이 아니라 글자로도
+  assert.notEqual(out.recBg[0], out.recBg[1]);
+  assert.equal(out.groupState, '내가 정함');
+  assert.match(out.count, /\(5\)/);
+  const res = JSON.parse(out.result);
+  assert.deepEqual(res.changes, [
+    { path: '/parts/다리 1/role', op: 'set', value: '기둥 1', answer: '기둥' },
+    { path: '/parts/다리 2/role', op: 'set', value: '기둥 2', answer: '기둥' },
+    { path: '/parts/다리 3/role', op: 'set', value: '기둥 3', answer: '기둥' },
+    { path: '/parts/다리 4/role', op: 'confirm', answer: '그대로 둬' },
+    { path: '/sliders/height/max', op: 'set', value: 1100, answer: '1100' },
+  ]);
+  fs.writeFileSync(path.join(dir, 'result.json'), out.result);
+  const r = page(dir, 'apply', dir, 'result.json');
+  assert.doesNotMatch(r.out, /config\.json을 고치지 않았어요/, r.out);
+  const cfg = readJson(dir, 'config.json');
+  assert.deepEqual(['다리 1', '다리 2', '다리 3', '다리 4'].map((n) => cfg.parts[n].role), ['기둥 1', '기둥 2', '기둥 3', '다리 4']);
+  assert.deepEqual(cfg.marks['/parts/다리 1/role'], { user: { q: "'다리 1'는 어떤 파츠예요?", a: '기둥' } });
+  assert.deepEqual(cfg.marks['/parts/다리 4/role'], { user: { q: "'다리 4'는 어떤 파츠예요?", a: '그대로 둬' } });
 });

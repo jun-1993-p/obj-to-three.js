@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ott-spec의 결정적인 일. 사용법: node <스킬>/scripts/spec.mjs <명령> <프로젝트 폴더> [파일]
-// 명령: ready                 spec.md를 쓸 수 있는지 본다: 설정 검사 오류, OBJ 해시, 빠진 결정(지시·슬라이더·레이아웃).
-//                             미정과 옛 spec.md의 상태 표시는 알림으로 보인다. 아무것도 쓰지 않는다.
+// 명령: ready                 spec.md를 쓸 수 있는지 본다: 설정 검사 오류, OBJ 해시, 빠진 결정(지시·슬라이더·레이아웃),
+//                             계획 완료 표시(ott-plan finish)와 남은 미정. 옛 spec.md의 상태 표시는 알림으로 보인다. 아무것도 쓰지 않는다.
 //       write <문장.json>      ready를 통과하면 spec.md를 쓴다: 값이 있는 부분(표·작업 목록·설정 블록)은 고정 코드가
 //                             config.json에서 만들고, 절마다 AI가 쓴 설명 문장(문장.json)을 넣는다. 작업 목록 체크는 비워진다.
 // spec.md를 지우는 명령은 없다(최신 유지는 사람의 몫). config.json은 읽기만 한다.
@@ -23,7 +23,7 @@ async function loadCore() {
   const at = (f) => path.join(dir, 'core', f);
   if (!fs.existsSync(at('ott.mjs'))) fail('core/가 없어요. ott-setup을 먼저 부르세요. 아무것도 하지 않았어요.');
   const imp = (f) => import(pathToFileURL(at(f)).href);
-  return { ...(await imp('obj.mjs')), ...(await imp('config-check.mjs')), ...(await imp('spec.mjs')), ...(await imp('lib.mjs')) };
+  return { ...(await imp('obj.mjs')), ...(await imp('config-check.mjs')), ...(await imp('spec.mjs')), ...(await imp('lib.mjs')), ...(await imp('plan-gate.mjs')) };
 }
 
 function readConfig() {
@@ -67,9 +67,13 @@ function gaps(core) {
     err('/layout', '레이아웃을 정하지 않았어요. ott-plan의 레이아웃 절(예시 화면)을 마치세요.');
   }
 
-  // 막지 않는 것: 남은 미정(추측대로 진행), 옛 spec.md의 상태 표시(ott-plan이 다뤘는지 확인)
+  // 계획 완료: ott-plan의 완료 관문(finish)을 통과했고 그 뒤 계획의 몫이 그대로여야 한다. 미정은 남을 수 없다.
+  const undone = core.planDoneProblem(config);
+  if (undone) err('/plan/done', `${undone} ott-plan을 다시 불러 남은 질문에 답하고 finish를 통과하세요.`);
   const open = Object.entries(isObj(config.marks) ? config.marks : {}).filter(([, m]) => isObj(m) && m.open !== undefined);
-  for (const [p, m] of open) note(p, `미정: ${m.open} 추측대로 명세에 적어요.`);
+  for (const [p, m] of open) err(p, `미정: ${m.open} ott-plan에서 사람의 답을 받으세요.`);
+
+  // 막지 않는 것: 옛 spec.md의 상태 표시(ott-plan이 다뤘는지 확인)
   const specPath = path.join(dir, 'spec.md');
   if (fs.existsSync(specPath)) {
     for (const it of core.readWorkList(fs.readFileSync(specPath, 'utf8'))) {

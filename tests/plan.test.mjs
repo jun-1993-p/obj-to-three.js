@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { browser, dumpDom, fileUrl, fixtures, ott, root, sha, tmp } from './helpers.mjs';
+import { fixtures, ott, root, sha, tmp } from './helpers.mjs';
 
 const skillSrc = path.join(root, 'skills', 'ott-plan');
 
@@ -164,6 +164,93 @@ test('다시 실행: 사람이 정한 값과 그 표시는 그대로이고 AI �
   assert.match(r.out, /사람이 정한 값 2개를 지켰어요/);
 });
 
+test('다시 실행: ott-edit으로 고친 값은 추측과 달라도 지키고 따로 알린다', () => {
+  const dir = newProject();
+  writeJson(dir, 'guess.json', guess());
+  plan(dir, 'merge', dir, 'guess.json');
+  const cfg = readJson(dir, 'config.json');
+  cfg.sliders.height.max = 1050;
+  cfg.marks['/sliders/height/max'] = { user: { q: '최댓값을 바꿀까요?', a: '1050', by: 'ott-edit' } };
+  writeJson(dir, 'config.json', cfg);
+  const r = plan(dir, 'merge', dir, 'guess.json');
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readJson(dir, 'config.json').sliders.height.max, 1050);
+  assert.match(r.out, /ott-edit으로 고친 값 1개는 추측과 달라도 그대로예요: \/sliders\/height\/max/);
+});
+
+test('merge·answer·effects: 부수 효과 표(파츠 × 슬라이더)와 지문을 찍는다', () => {
+  const dir = newProject();
+  writeJson(dir, 'guess.json', guess());
+  const r = plan(dir, 'merge', dir, 'guess.json');
+  assert.match(r.out, /부수 효과\(지문 [0-9a-f]{16}\)/);
+  assert.match(r.out, /\| 본체3\(다리 1\) \| 크기 z \|/);
+  const e = plan(dir, 'effects', dir);
+  assert.equal(e.status, 0);
+  assert.equal(/지문 ([0-9a-f]{16})/.exec(e.out)[1], /지문 ([0-9a-f]{16})/.exec(r.out)[1]);
+});
+
+// 완료 관문을 통과할 만큼 답한 계획: 모든 필수 경로에 사람의 답, 지시 줄 반영, 표 확인, 레이아웃
+function answeredPlan(dir) {
+  const g = guess();
+  g.marks = {};
+  g.sliders.height.also = [];
+  g.follows = {};
+  g.plan = { lines: [{ text: '높이만 조절', where: '슬라이더 height(다리 가운데 구간)' }] };
+  writeJson(dir, 'guess.json', g);
+  plan(dir, 'merge', dir, 'guess.json');
+  const print = /지문 ([0-9a-f]{16})/.exec(plan(dir, 'effects', dir).out)[1];
+  const paths = ['/model/unit', '/model/up', '/model/front', ...Object.keys(roles).map((n) => `/parts/${n}/role`),
+    '/sliders/height/measure', '/sliders/height/min', '/sliders/height/max', '/sliders/height/also', '/follows', '/plan/lines/0'];
+  writeJson(dir, 'answers.json', { answers: [
+    ...paths.map((p) => ({ path: p, q: `${p}?`, a: '네' })),
+    { path: '/plan/effects', q: '이 표대로 움직여도 될까요?', a: '네', value: print },
+  ] });
+  const a = plan(dir, 'answer', dir, 'answers.json');
+  assert.equal(a.status, 0, a.out);
+  const cfg = readJson(dir, 'config.json');
+  cfg.layout = { from: 'skill', changes: [] };
+  writeJson(dir, 'config.json', cfg);
+}
+
+test('finish: 남은 것(미정, 답 없는 필수 경로, 지시 줄, 표 확인, 레이아웃)을 나열하고 1로 끝나며 완료 표시를 쓰지 않는다', () => {
+  const dir = newProject();
+  writeJson(dir, 'guess.json', guess());
+  plan(dir, 'merge', dir, 'guess.json');
+  const r = plan(dir, 'finish', dir);
+  assert.equal(r.status, 1, r.out);
+  for (const re of [/\[남음\] \/parts\/본체2\/role: 미정/, /\[남음\] \/model\/up: 위 축에 사람의 답이 없어요/, /\[남음\] \/sliders\/height\/also: .*적지 않았어요/,
+    /\[남음\] \/follows: /, /\[남음\] \/plan\/lines: /, /\[남음\] \/layout: /, /\[남음\] \/plan\/effects: 부수 효과 표\(지문 [0-9a-f]{16}\)를 사람이 확인하지 않았어요/]) {
+    assert.match(r.out, re);
+  }
+  assert.equal(readJson(dir, 'config.json').plan, undefined);
+});
+
+test('finish: 모두 답했으면 plan.done을 쓰고, 그 뒤 표가 바뀌면 다시 확인받으라고 한다', () => {
+  const dir = newProject();
+  answeredPlan(dir);
+  const r = plan(dir, 'finish', dir);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /계획을 마쳤다고/);
+  assert.match(readJson(dir, 'config.json').plan.done, /^[0-9a-f]{16}$/);
+  // 구간을 좌판까지 옮기면 반응이 바뀐다: 확인한 지문과 달라 관문이 다시 막는다
+  const cfg = readJson(dir, 'config.json');
+  cfg.bands.height.range = [41, 43];
+  writeJson(dir, 'config.json', cfg);
+  const again = plan(dir, 'finish', dir);
+  assert.equal(again.status, 1, again.out);
+  assert.match(again.out, /\[남음\] \/plan\/effects: 사람이 확인한 표\(지문 [0-9a-f]{16}\)가 지금 표/);
+});
+
+test('answer: 완료 표시(plan.done)는 답으로 쓰지 못한다', () => {
+  const dir = newProject();
+  writeJson(dir, 'guess.json', guess());
+  plan(dir, 'merge', dir, 'guess.json');
+  writeJson(dir, 'answers.json', { answers: [{ path: '/plan/done', q: 'q', a: 'a', value: '0123456789abcdef' }] });
+  const r = plan(dir, 'answer', dir, 'answers.json');
+  assert.equal(r.status, 1);
+  assert.match(r.out, /완료 표시는 finish만 써요/);
+});
+
 test('facts: spec.md 작업 목록의 어긋남 표시를 알린다(ott-plan이 먼저 읽는다)', () => {
   const dir = newProject();
   writeJson(dir, 'guess.json', guess());
@@ -179,106 +266,12 @@ test('facts: spec.md 작업 목록의 어긋남 표시를 알린다(ott-plan이 
   assert.deepEqual(f.marks.open.sort(), ['/model/unit', '/parts/본체2/role']);
 });
 
-// plan-cards.html 안의 카드 자료(<script id="plan-data" type="application/json">)
-const cardData = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'plan-cards.html'), 'utf8')
-  .match(/<script id="plan-data" type="application\/json">([\s\S]*?)<\/script>/)[1].replace(/\u003c/g, '<'));
-
-test('cards: 미정마다 카드(질문·이유·후보 1~3개·지금 값·강조할 파츠·치수선)를 만들고, group이 같은 미정은 카드 하나로 묶는다', () => {
-  const dir = newProject();
-  const g = guess();
-  g.parts.본체3.role = '다리 1';
-  for (const n of ['본체3', '본체4', '본체5', '본체6']) g.marks[`/parts/${n}/role`] = { open: '네 귀퉁이 기둥이라 다리로 봤어요.', options: ['다리', '기둥'], group: 'legs' };
-  g.marks['/sliders/height/max'] = { open: '의자 높이로 흔한 상한이에요.', options: [1100, 1000, 900, 800] };
-  writeJson(dir, 'guess.json', g);
-  plan(dir, 'merge', dir, 'guess.json');
-  const r = plan(dir, 'cards', dir);
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /plan-cards\.html/);
-  const d = cardData(dir);
-  assert.equal(d.base, configHash(dir));
-  assert.equal(d.cards.length, 4); // 등받이, 다리 묶음, 단위, 높이 상한
-  const legs = d.cards.find((c) => c.members);
-  assert.deepEqual(legs.members.map((m) => m.path), ['/parts/본체3/role', '/parts/본체4/role', '/parts/본체5/role', '/parts/본체6/role']);
-  assert.deepEqual(legs.parts, ['본체3', '본체4', '본체5', '본체6']);
-  assert.deepEqual(legs.options, ['다리', '기둥']);
-  const back = d.cards.find((c) => c.path === '/parts/본체2/role');
-  assert.deepEqual(back.parts, ['본체2']);
-  assert.equal(back.current, '등받이');
-  assert.equal(back.why, guess().marks['/parts/본체2/role'].open);
-  const max = d.cards.find((c) => c.path === '/sliders/height/max');
-  assert.equal(max.options.length, 3); // 후보는 3개까지
-  assert.deepEqual(max.dims, [{ axis: 'z', from: 0, to: 85, label: '높이' }]);
-  assert.deepEqual(max.parts, ['본체3', '본체4', '본체5', '본체6']); // 높이 구간(z 10~30)이 지나는 파츠
-  assert.ok(d.model.parts.본체1.length > 0);
-});
-
-test('cards: 미정이 없으면 카드 페이지를 만들지 않는다', () => {
-  const dir = newProject();
-  const g = guess();
-  delete g.marks;
-  writeJson(dir, 'guess.json', g);
-  plan(dir, 'merge', dir, 'guess.json');
-  const r = plan(dir, 'cards', dir);
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /미정이 없어요/);
-  assert.equal(fs.existsSync(path.join(dir, 'plan-cards.html')), false);
-});
-
-test('카드 페이지: 파일로 열려 답을 고르고 "결과 복사"로 나온 JSON을 answer가 반영한다(묶음은 번호를 붙여 펼침)', { skip: !browser && '헤드리스 브라우저 없음' }, async () => {
-  const dir = newProject();
-  const g = guess();
-  for (const n of ['본체3', '본체4', '본체5', '본체6']) g.marks[`/parts/${n}/role`] = { open: '기둥이라 다리로 봤어요.', options: ['다리', '기둥'], group: 'legs' };
-  g.sliders.height.also = [];
-  g.marks['/sliders/height/also'] = { open: '함께 바뀔 치수가 없어 보여요.', options: [{ label: '따로', value: [] }] };
-  writeJson(dir, 'guess.json', g);
-  plan(dir, 'merge', dir, 'guess.json');
-  plan(dir, 'cards', dir);
-  // 사람 대신 누르는 프로브: 다리 묶음에서 본체6을 빼내 '그대로 둬'(다리 4), 남은 묶음은 '다리'(4는 이미 쓰여 1~3),
-  // 연동은 후보 '따로', 단위는 직접 입력 'cm'
-  const probe = `<script>(async function () {
-    var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-    var card = function (id) { return document.querySelector('[data-card="' + id + '"]'); };
-    var out = {};
-    try {
-      card('group:legs').querySelectorAll('.split')[3].click(); await sleep(20);
-      [].find.call(card('group:legs').querySelectorAll('.opt'), function (b) { return b.textContent === '다리'; }).click(); await sleep(20);
-      [].find.call(card('/sliders/height/also').querySelectorAll('.opt'), function (b) { return b.textContent === '따로'; }).click(); await sleep(20);
-      card('/parts/본체6/role').querySelector('.keep').click(); await sleep(20);
-      card('/model/unit').querySelector('.own').value = 'cm';
-      card('/model/unit').querySelector('.apply').click(); await sleep(20);
-      out.hot = document.getElementById('legend').textContent;
-      document.getElementById('copy').click(); await sleep(20);
-      out.result = document.getElementById('result').value;
-    } catch (e) { out.error = String(e); }
-    var pre = document.createElement('pre'); pre.id = 'probe'; pre.textContent = btoa(unescape(encodeURIComponent(JSON.stringify(out))));
-    document.body.appendChild(pre);
-  })();</script>`;
-  const page = path.join(dir, 'plan-cards.html');
-  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('</body>', probe + '</body>'));
-  const dom = await dumpDom(fileUrl(page));
-  const out = JSON.parse(Buffer.from(dom.match(/<pre id="probe">([^<]*)<\/pre>/)[1], 'base64').toString('utf8'));
-  assert.equal(out.error, undefined, out.error);
-  assert.match(out.hot, /^$|치수선/); // 마지막에 고른 카드(단위)는 파츠 강조 없이 치수선
-  fs.writeFileSync(path.join(dir, 'answers.json'), out.result);
-  const r = plan(dir, 'answer', dir, 'answers.json');
-  assert.equal(r.status, 0, r.out);
-  const cfg = readJson(dir, 'config.json');
-  assert.deepEqual(['본체3', '본체4', '본체5', '본체6'].map((n) => cfg.parts[n].role), ['다리 1', '다리 2', '다리 3', '다리 4']);
-  assert.equal(cfg.model.unit, 'cm');
-  assert.deepEqual(cfg.marks['/model/unit'], { user: { q: 'OBJ 좌표의 단위가 뭐예요?', a: 'cm' } });
-  assert.deepEqual(cfg.marks['/parts/본체6/role'], { user: { q: "'본체6'는 어떤 파츠예요?", a: '그대로 둬' } });
-  assert.equal(cfg.marks['/parts/본체3/role'].user.a, '다리');
-  assert.deepEqual(cfg.sliders.height.also, []);
-  assert.deepEqual(cfg.marks['/sliders/height/also'], { user: { q: "슬라이더 '높이'의 연동은 이대로 둘까요?", a: '따로' } });
-  assert.equal(cfg.marks['/parts/본체2/role'].open, guess().marks['/parts/본체2/role'].open); // 안 고른 카드는 미정 그대로
-});
-
-test('SKILL.md: 표준 앞머리와 모델 호출 금지, 지시 요청·"알아서 해" 문구·ott-attr-edit 안내가 있고 가이드에 출처 상품명이 없다', () => {
+test('SKILL.md: 표준 앞머리와 모델 호출 금지, 지시 요청·"알아서 해" 문구·완료 관문이 있고 가이드에 출처 상품명이 없다', () => {
   const md = fs.readFileSync(path.join(skillSrc, 'SKILL.md'), 'utf8');
   assert.match(md, /^---\nname: ott-plan\ndescription: .+\ndisable-model-invocation: true\n---\n/);
   assert.match(md, /원하는 결과를 얻으려면 지시를 해야 해요\. AI가 임의로 고른 결과는 책임지지 않아요\./);
   assert.match(md, /슬라이더를 만들지 말고 지시를 요청한다/);
-  assert.match(md, /ott-attr-edit/);
+  assert.match(md, /plan\.mjs finish/);
   assert.match(md, /다음 단계: 사람 호출/);
   const guide = fs.readFileSync(path.join(skillSrc, 'references', 'guide.md'), 'utf8');
   const rules = guide.split('\n').filter((l) => /^- /.test(l)).length;

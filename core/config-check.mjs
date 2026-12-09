@@ -123,6 +123,7 @@ export function checkConfig(config, model, exts) {
 
   checkLayout(config, err);
   checkCases(config, err);
+  checkPlan(config, err);
 
   // marks: 가리키는 경로가 있어야 한다
   if (config.marks !== undefined) {
@@ -141,6 +142,27 @@ export function checkConfig(config, model, exts) {
     }
   }
   return out;
+}
+
+// 계획 기록(ott-plan이 쓴다): lines = 지시 원문의 줄마다 { text, where }(어디에 반영했는지),
+// effects = 사람이 확인한 부수 효과 표의 지문, done = 완료 관문을 통과할 때의 계획 몫 해시(core/plan-gate.mjs)
+function checkPlan(config, err) {
+  if (config.plan === undefined) return;
+  if (!isObj(config.plan)) return err('/plan', '{ lines, effects, done } 객체여야 해요.');
+  const { lines, effects, done } = config.plan;
+  if (lines !== undefined) {
+    if (!Array.isArray(lines)) err('/plan/lines', '[{ "text": 지시 줄, "where": 반영한 곳 }] 목록으로 적으세요.');
+    else {
+      lines.forEach((l, i) => {
+        if (!isObj(l) || typeof l.text !== 'string' || !l.text.trim() || typeof l.where !== 'string' || !l.where.trim()) {
+          err(`/plan/lines/${i}`, 'text(지시 원문의 한 줄)와 where(어디에 어떻게 반영했는지, 못 하면 정한 대안)를 글로 적으세요.');
+        }
+      });
+    }
+  }
+  for (const [k, v] of [['effects', effects], ['done', done]]) {
+    if (v !== undefined && (typeof v !== 'string' || !/^[0-9a-f]{16}$/.test(v))) err(`/plan/${k}`, '스크립트가 낸 16자리 지문을 그대로 적으세요.');
+  }
 }
 
 // 레이아웃: 출발점(skill: 스킬 기본값, global: 전역 ~/.ott/screen/)과 그 출발점에서 바꾼 점. 기본값을 그대로 두면 changes가 [].

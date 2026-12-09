@@ -32,3 +32,10 @@
 - 실패하면 `config.json`·`screen/consts.js`·`spec.md`·`lib/`를 통째로 되돌린다(`lib/`는 임시 폴더에 떠 둔다).
 - `ott-ask` 흐름 지도에 곁가지 `(ott-edit)`로 넣었다(`ott-review` 뒤, 지금 단계가 되지 않는다).
 - 시험: `tests/edit-skill.test.mjs`.
+
+## 결정 바뀜(2026-12-09 코드 리뷰 뒤)
+
+- Q11을 바꾼다: `ott-edit`은 `screen/consts.js`만 고친다. 슬라이더 이름·바깥 범위·간격, 마감 이름·색은 `ott-plan`의 몫이다. `marks`의 `by: "ott-edit"`과 `merge`의 따로 알림은 지웠다.
+- Q14·Q15를 바꾼다: 맞는지 판정은 `ott-review`의 몫이다. `ott-edit`은 경로·값 모양만 검사하고 쓴 뒤, 리뷰 통과 표시를 지우고(통과 표시는 `config.json` 해시만 봐서, 지우지 않으면 리뷰 없이 `ott-embed`로 넘어간다) "다음 단계: 자동 — ott-review"로 끝난다. `spec.md`·`lib/` 다시 만들기, 빌드·리뷰 돌리기, 되돌리기는 하지 않는다(`lib/`는 `ott-review`의 `run`이 다시 조립한다).
+- 코드를 고치는 스킬(`ott-build`, `ott-edit`)은 끝에 `ott-review`로 자동으로 이어 간다.
+- 화면 상수의 값은 `screen/consts.js` 한 곳에만 있다(`config.json`에 옮겨 적지 않는다). `ott-plan`은 읽기만 하고, `ott-build`·`ott-review`는 이미 있는 값을 명세가 바꾸라고 하지 않으면 그대로 둔다(`docs/screen.md`).

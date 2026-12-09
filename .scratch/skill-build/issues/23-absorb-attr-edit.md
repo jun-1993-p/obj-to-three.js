@@ -27,3 +27,5 @@
 - `plan.mjs answer`는 그대로 뒀다(`base`·`free`도 받는다).
 - 시험: `tests/attr-edit.test.mjs` → `tests/plan-page.test.mjs`(묶음 카드·추천 표시 시험 추가), `tests/plan.test.mjs`의 카드 시험은 지웠다.
 - `ott-plan`은 화면 파일을 고치지 않으므로(코드는 `ott-build`의 몫) `skills/ott-plan/references/`의 `screen.md`·`channel.md`를 지우고 `build/skill.mjs`의 복사 대상에서 `ott-plan`을 뺐다.
+- 같은 이유로 `save-screen`(프로젝트 `screen/`을 전역 `~/.ott/screen/`에 저장)을 `plan.mjs`에서 `skills/ott-build/scripts/build.mjs`로 옮겼다.
+- `core/ott.mjs build --preview`는 이제 `screen/`을 만들지 않는다. 프로젝트 `screen/`이 있으면 그것, 없으면 기본 레이아웃(전역 → 스킬 기본값)을 복사하지 않고 그대로 조립한다. 16번에서 정한 "preview가 기본 레이아웃을 `screen/`에 복사한다"를 바꾼 것이다. 기본 레이아웃을 `screen/`에 까는 일은 `lib/`를 만들 때(`ott-build`)만 한다.

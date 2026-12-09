@@ -91,7 +91,7 @@ var ott = OTT.start({ contract: 1, view: document.getElementById('view') });
 
 ## 화면 상수(`screen/consts.js`)
 
-화면 코드에 박히는 리터럴(버튼 선택지 값과 개수, 시작값, 색, 문구 등)은 처음부터 `screen/consts.js`에 떼어 둔다. `ott-edit`이 코드를 건드리지 않고 이 값만 고친다.
+화면 코드에 박히는 리터럴(버튼 선택지 값과 개수, 시작값, 색, 문구 등)은 처음부터 `screen/consts.js`에 떼어 둔다. `ott-edit`이 코드를 건드리지 않고 이 값만 고친다. 값은 이 파일 한 곳에만 있다: `ott-plan`은 읽기만 하고(계획과 부딪히면 사람에게 물어 `layout.changes`에 적는다), `ott-build`·`ott-review`는 이미 있는 값을 명세가 바꾸라고 하지 않으면 그대로 둔다(사람이 `ott-edit`으로 고친 값이다).
 
 ```js
 SCREEN_CONSTS = {

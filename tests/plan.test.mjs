@@ -69,6 +69,33 @@ const guess = () => ({
   },
 });
 
+test('화면 상수: facts가 screen/consts.js 값과 지금 설정과 부딪히는 선택지를 알리고, merge 뒤에도 부딪힘을 알린다(고치지 않는다)', () => {
+  const dir = newProject();
+  writeJson(dir, 'guess.json', guess());
+  assert.equal(plan(dir, 'merge', dir, 'guess.json').status, 0);
+  fs.mkdirSync(path.join(dir, 'screen'));
+  const constsText = 'SCREEN_CONSTS = { "height": [700, 900, 1100], "start": { "label": "기본" } };\n';
+  fs.writeFileSync(path.join(dir, 'screen', 'consts.js'), constsText);
+
+  const f = JSON.parse(plan(dir, 'facts', dir).stdout);
+  assert.deepEqual(f.screenConsts.values, { height: [700, 900, 1100], start: { label: '기본' } });
+  assert.deepEqual(f.screenConsts.clash, []);
+
+  const g = guess();
+  g.sliders.height.max = 1000; // 선택지 1100이 범위 밖이 된다
+  writeJson(dir, 'guess.json', g);
+  const r = plan(dir, 'merge', dir, 'guess.json');
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /\[알림\] 화면 상수.*height.*1100/);
+  assert.equal(JSON.parse(plan(dir, 'facts', dir).stdout).screenConsts.clash.length, 1);
+  assert.equal(fs.readFileSync(path.join(dir, 'screen', 'consts.js'), 'utf8'), constsText);
+});
+
+test('화면 상수: screen/consts.js가 없으면 facts의 screenConsts는 null이다', () => {
+  const dir = newProject();
+  assert.equal(JSON.parse(plan(dir, 'facts', dir).stdout).screenConsts, null);
+});
+
 test('merge: 추측을 config.json에 쓰고 item·model.obj·model.hash는 그대로 두며 check를 통과한다', () => {
   const dir = newProject();
   const setupCfg = readJson(dir, 'config.json');
@@ -162,20 +189,6 @@ test('다시 실행: 사람이 정한 값과 그 표시는 그대로이고 AI �
   assert.equal(cfg.sliders.height.max, 1000);
   assert.deepEqual(cfg.marks['/model/unit'], { open: '다시 추측', options: ['cm'] });
   assert.match(r.out, /사람이 정한 값 2개를 지켰어요/);
-});
-
-test('다시 실행: ott-edit으로 고친 값은 추측과 달라도 지키고 따로 알린다', () => {
-  const dir = newProject();
-  writeJson(dir, 'guess.json', guess());
-  plan(dir, 'merge', dir, 'guess.json');
-  const cfg = readJson(dir, 'config.json');
-  cfg.sliders.height.max = 1050;
-  cfg.marks['/sliders/height/max'] = { user: { q: '최댓값을 바꿀까요?', a: '1050', by: 'ott-edit' } };
-  writeJson(dir, 'config.json', cfg);
-  const r = plan(dir, 'merge', dir, 'guess.json');
-  assert.equal(r.status, 0, r.out);
-  assert.equal(readJson(dir, 'config.json').sliders.height.max, 1050);
-  assert.match(r.out, /ott-edit으로 고친 값 1개는 추측과 달라도 그대로예요: \/sliders\/height\/max/);
 });
 
 test('merge·answer·effects: 부수 효과 표(파츠 × 슬라이더)와 지문을 찍는다', () => {

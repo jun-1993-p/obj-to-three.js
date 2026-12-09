@@ -49,6 +49,8 @@ test('ready: 완료 표시가 없거나, 계획을 마친 뒤 계획 몫이 바�
   const cases = {
     '완료 표시 없음': newProject(null, (cfg) => { delete cfg.plan; }),
     '슬라이더 재는 곳 바뀜': newProject(null, (cfg) => { cfg.sliders.height.measure.to = 69; }),
+    '바깥 범위 바뀜': newProject(null, (cfg) => { cfg.sliders.height.max = 1000; }),
+    '슬라이더 이름 바뀜': newProject(null, (cfg) => { cfg.sliders.height.label = '전체 높이'; }),
     '미정 남음': newProject(null, (cfg) => { cfg.marks['/follows'] = { open: '에이프런이 폭을 따라 길어져요.' }; }),
   };
   for (const [why, dir] of Object.entries(cases)) {
@@ -61,11 +63,8 @@ test('ready: 완료 표시가 없거나, 계획을 마친 뒤 계획 몫이 바�
   assert.match(spec(cases['미정 남음'], 'ready', cases['미정 남음']).out, /\[오류\] \/follows: 미정/);
 });
 
-test('ready: 계획을 마친 뒤 리터럴(이름·바깥 범위·간격)과 ott-build의 몫(구간)만 바뀌었으면 그대로 통과한다', () => {
+test('ready: 계획을 마친 뒤 ott-build의 몫(구간)만 바뀌었으면 그대로 통과한다', () => {
   const dir = newProject(null, (cfg) => {
-    cfg.sliders.height.label = '전체 높이';
-    cfg.sliders.height.max = 1000;
-    cfg.sliders.height.step = 5;
     cfg.bands.height.range = [12, 48];
   });
   const r = spec(dir, 'ready', dir);

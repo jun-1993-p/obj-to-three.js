@@ -49,7 +49,7 @@ async function loadCore() {
   return {
     ...(await imp('obj.mjs')), ...(await imp('spec.mjs')), ...(await imp('analyze.mjs')),
     ...(await imp('home.mjs')), ...(await imp('lib.mjs')), EXTENSION_CONTRACT: (await imp('engine.mjs')).EXTENSION_CONTRACT, CASE_CHOICES: (await imp('config-check.mjs')).CASE_CHOICES,
-    ...(await imp('effects.mjs')), ...(await imp('plan-gate.mjs')),
+    ...(await imp('effects.mjs')), ...(await imp('plan-gate.mjs')), ...(await imp('screen-consts.mjs')),
   };
 }
 
@@ -64,7 +64,19 @@ async function showEffects() {
   } catch (e) {
     console.log(`부수 효과: 설정 오류 때문에 재지 못했어요(${e.message}). 위 오류부터 고치세요.`);
   }
+  for (const c of screenConsts(core, config)?.clash ?? []) {
+    console.log(`[알림] 화면 상수(screen/consts.js#/${c.key})가 지금 설정과 부딪혀요: ${c.msg} 화면 상수는 고치지 말고 사람에게 보여 정한 것을 layout.changes에 적으세요.`);
+  }
   return 0;
+}
+
+// 화면 상수(screen/consts.js)는 읽기만 한다: 값과, 지금 설정과 부딪히는 선택지. 파일이 없으면 null.
+function screenConsts(core, config) {
+  const file = path.join(dir, 'screen', 'consts.js');
+  if (!fs.existsSync(file)) return null;
+  const r = core.parseScreenConsts(fs.readFileSync(file, 'utf8'));
+  if (r.error) return { values: null, error: r.error, clash: [] };
+  return { values: r.consts, clash: core.constsChoiceProblems(r.consts, config) };
 }
 
 function readConfig() {
@@ -119,6 +131,8 @@ async function facts() {
       global: home && { usable: !home.problem, problem: home.problem },
     },
     cases: { ...readCases(core), chosen: isObj(config.cases) ? config.cases : {} },
+    // 화면 상수(screen/consts.js, ott-build가 만들고 ott-edit이 고침): values와 지금 설정과 부딪히는 선택지 clash. 없으면 null.
+    screenConsts: screenConsts(core, config),
   };
   console.log(JSON.stringify(out, null, 2));
   return 0;
@@ -374,8 +388,6 @@ async function merge() {
   const { config, kept, stale, ignored, skipped } = mergeGuess(old, guess);
   writeConfig(config);
   console.log(`config.json을 썼어요. 사람이 정한 값 ${kept.length}개를 지켰어요${kept.length ? `: ${kept.join(', ')}` : ''}.`);
-  const edited = kept.filter((p) => config.marks?.[p]?.user?.by === 'ott-edit');
-  if (edited.length) console.log(`그중 ott-edit으로 고친 값 ${edited.length}개는 추측과 달라도 그대로예요: ${edited.join(', ')}. 바꾸려면 사람에게 물어 answer로 반영하세요.`);
   if (stale.length) console.log(`가리키는 값이 없는 사람 표시를 버렸어요: ${stale.join(', ')}`);
   if (skipped.length) console.log(`추측의 ${skipped.join(', ')}는 쓰지 않았어요. 레이아웃은 layout, 사례 선택은 case 명령으로 쓰세요.`);
   if (ignored.length) console.log(`추측의 user 표시는 쓰지 않았어요: ${ignored.join(', ')}. 사람이 답한 것은 answer로 반영하세요.`);

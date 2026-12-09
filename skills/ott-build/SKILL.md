@@ -51,7 +51,7 @@ node <스킬>/scripts/build.mjs tick . <번호>     # 확인을 통과할 때만
 - **형상 유지**, **슬라이더**(하나당 한 항목), **따라 바뀌는 치수**, **부착 관계**: 확인이 엔진으로 슬라이더 세 점(한계의 최솟값·가운데·최댓값)을 돌려 잰 치수·형상 유지·간섭·한계를 본다. 실패하면 구간 → 내장 변형 기준점 → 확장 변형 순으로 고친다. 구간과 내장 변형으로 안 되는 형상이면 확장 변형을 쓴다(포기하지 않는다).
 - **확장 변형·확장 검사**: [references/extension.md](references/extension.md)대로 `ext/`의 파일을 쓴다. `config.json`의 `cases`에 `use`로 고른 사례가 있으면 그것에서 출발한다(다시 묻지 않는다).
 - **마감**: 만들 것은 없다. 확인만 한다.
-- **화면 파일**: 명세의 레이아웃 바꾼 점(`layout.changes`) 중 `screen/`에 아직 반영되지 않은 것을 반영한다. [references/screen.md](references/screen.md)(연결 약속)를 읽고 `screen/`만 고친다. 화면 코드의 리터럴(버튼 선택지 값·개수, 시작값, 색, 문구 등)은 코드에 박지 말고 처음부터 `screen/consts.js`(`SCREEN_CONSTS`, 약속의 "화면 상수")에 두고 `screen.js`는 읽기만 한다. `config.json`에 있는 값은 두지 않는다. 나중에 `ott-edit`이 코드를 건드리지 않고 이 값만 고친다. 확인은 조립할 수 있는지와 정적 검사(알림)다. 화면이 실제로 그렇게 보이는지는 `ott-review`가 브라우저로 본다.
+- **화면 파일**: 명세의 레이아웃 바꾼 점(`layout.changes`) 중 `screen/`에 아직 반영되지 않은 것을 반영한다. [references/screen.md](references/screen.md)(연결 약속)를 읽고 `screen/`만 고친다. 화면 코드의 리터럴(버튼 선택지 값·개수, 시작값, 색, 문구 등)은 코드에 박지 말고 처음부터 `screen/consts.js`(`SCREEN_CONSTS`, 약속의 "화면 상수")에 두고 `screen.js`는 읽기만 한다. `config.json`에 있는 값은 두지 않는다. 나중에 `ott-edit`이 코드를 건드리지 않고 이 값만 고친다. 그래서 `screen/consts.js`에 이미 있는 값은 명세(`layout.changes`)가 바꾸라고 하지 않으면 그대로 둔다: 사람이 고친 값이다. 화면을 다시 만들 때도 덮어쓰지 않는다. 확인은 조립할 수 있는지와 정적 검사(알림)다. 화면이 실제로 그렇게 보이는지는 `ott-review`가 브라우저로 본다.
 - **검사기와 `lib/`**: `node core/ott.mjs build .`로 `lib/`를 만든다(OBJ를 파싱한 `lib/model.js`, 고정 코드, `ext/`·`screen/` 복사, 만들 때의 `core/` 해시). 알림(예: `model.js`가 5MB를 넘음)은 끝 보고에 담는다. 그다음 `tick`한다. `lib/`는 손으로 고치지 않는다.
 
 `[알림]`은 막지 않는다. 읽고 필요하면 끝 보고에 담는다.

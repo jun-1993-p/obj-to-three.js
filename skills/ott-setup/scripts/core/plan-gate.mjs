@@ -8,24 +8,14 @@ import { sideEffects } from './effects.mjs';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// ott-edit이 고치는 리터럴: 완료 표시가 이것에 흔들리지 않는다
-export const SLIDER_LITERALS = ['label', 'min', 'max', 'step'];
-export const FINISH_LITERALS = ['label', 'color'];
-
 // 계획의 몫 해시. 빼는 것: ott-setup의 몫(item, model.obj·hash), ott-build의 몫(bands, builtins, extensions),
-// 기록(marks, plan.effects·done), ott-edit의 리터럴(슬라이더 이름·바깥 범위·간격, 마감 이름·색).
+// 기록(marks, plan.effects·done). 슬라이더 이름·바깥 범위·간격, 마감 이름·색도 계획의 몫이라 넣는다.
 export function planHash(config) {
-  const sliders = Object.fromEntries(Object.entries(isObj(config.sliders) ? config.sliders : {}).map(([id, s]) => [
-    id, isObj(s) ? Object.fromEntries(Object.entries(s).filter(([k]) => !SLIDER_LITERALS.includes(k))) : s,
-  ]));
-  const finishes = Array.isArray(config.finishes)
-    ? config.finishes.map((f) => (isObj(f) ? Object.fromEntries(Object.entries(f).filter(([k]) => !FINISH_LITERALS.includes(k))) : f))
-    : config.finishes;
   const share = {
     instruction: config.instruction,
     model: { unit: config.model?.unit, up: config.model?.up, front: config.model?.front },
-    parts: config.parts, sliders, follows: config.follows, rules: config.rules,
-    layout: config.layout, screen: config.screen, cases: config.cases, finishes, lines: config.plan?.lines,
+    parts: config.parts, sliders: config.sliders, follows: config.follows, rules: config.rules,
+    layout: config.layout, screen: config.screen, cases: config.cases, finishes: config.finishes, lines: config.plan?.lines,
   };
   return crypto.createHash('sha256').update(JSON.stringify(share)).digest('hex').slice(0, 16);
 }

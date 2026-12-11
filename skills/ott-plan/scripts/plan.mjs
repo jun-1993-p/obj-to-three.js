@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { builtinFeatures } from './features.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
 const args = rest.filter((a) => !a.startsWith('--'));
@@ -119,6 +120,8 @@ async function facts() {
       global: home && { usable: !home.problem, problem: home.problem },
     },
     cases: { ...readCases(core), chosen: isObj(config.cases) ? config.cases : {} },
+    // 이미 있는 기능과 지금 화면에 보이는지
+    builtin: builtinFeatures(core.screenSource(dir)),
   };
   console.log(JSON.stringify(out, null, 2));
   return 0;

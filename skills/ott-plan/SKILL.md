@@ -24,9 +24,10 @@ disable-model-invocation: true
 node <스킬>/scripts/plan.mjs facts .
 ```
 
-`core/`나 `config.json`이 없다고 나오면 그 문장을 전하고 멈춘다(`ott-setup`부터). 출력 JSON은 파츠의 원래 이름·상자·크기, 전체 상자, 단위, 지시 원문, `marks`(사람이 정한 경로 `user`, 미정 `open`), `spec.md`의 어긋남, OBJ 알림, 곡면 특징 후보, `layout`(`first`: 처음 실행인지, `current`: 기록된 레이아웃, `screen`: `screen/`이 있는지, `global`: 전역 화면을 쓸 수 있는지), `cases`(`list`: 전역 사례 색인, `notes`: 건너뛴 사례, `chosen`: 이미 고른 것)다. 전역 폴더(`~/.ott/`)가 없거나 깨졌으면 빈 값이고 그대로 진행한다.
+`core/`나 `config.json`이 없다고 나오면 그 문장을 전하고 멈춘다(`ott-setup`부터). 출력 JSON은 파츠의 원래 이름·상자·크기, 전체 상자, 단위, 지시 원문, `marks`(사람이 정한 경로 `user`, 미정 `open`), `spec.md`의 어긋남, OBJ 알림, 곡면 특징 후보, `layout`(`first`: 처음 실행인지, `current`: 기록된 레이아웃, `screen`: `screen/`이 있는지, `global`: 전역 화면을 쓸 수 있는지), `cases`(`list`: 전역 사례 색인, `notes`: 건너뛴 사례, `chosen`: 이미 고른 것), `builtin`(고정 코드와 화면에 이미 있는 기능: `screen`은 본 화면의 출발점과 폴더, `features`마다 이름, 다른 말 `aka`, 지금 화면에 보이는지 `onScreen`, 기본 화면에서의 모습 `look`)다. 전역 폴더(`~/.ott/`)가 없거나 깨졌으면 빈 값이고 그대로 진행한다.
 
 - **어긋남부터**: `specMismatch`가 있으면 다른 일보다 먼저 그 항목을 하나씩 보여 주고 어떻게 고칠지 묻는다. 뒤 단계(`ott-build`·`ott-review`)가 `spec.md`와 결과가 맞지 않는다고 남긴 것이다.
+- **이미 있는 기능**: 지시 줄과 사람이 말한 화면 변경을 `builtin.features`의 `name`·`aka`와 맞춰 본다. 말이 달라도 하는 일이 같으면 같은 기능이다. 겹치면 guide의 "이미 있는 기능"대로 알리고 묻는다.
 - **예외적인 OBJ**: `warnings`, `unnamedGroup`, `candidate: true`(그룹이 없어 뽑은 `조각 N`)는 guide의 "예외적인 OBJ"대로 다룬다.
 
 ## 2. 슬라이더 지시

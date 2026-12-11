@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { fixtures, ott, root, sha, tmp } from './helpers.mjs';
 
 const skillSrc = path.join(root, 'skills', 'ott-plan');
@@ -358,4 +359,37 @@ test('answer: 글로만 한 답(free)은 값과 표시를 두고 AI가 반영하
   assert.equal(r.status, 0, r.out);
   assert.deepEqual(readJson(dir, 'config.json'), before);
   assert.match(r.out, /글로 답한 항목 1개: \/sliders\/height — 좌판 높이만 바꿔 주세요/);
+});
+
+test('facts: 이미 있는 기능과 지금 화면에 보이는지를 알린다', () => {
+  const dir = newProject();
+  const read = () => {
+    const r = plan(dir, 'facts', dir);
+    assert.equal(r.status, 0, r.out);
+    return JSON.parse(r.stdout).builtin;
+  };
+  const skill = read();
+  assert.equal(skill.screen.from, 'skill');
+  assert.deepEqual(skill.features.filter((f) => f.onScreen === false), []); // 기본 화면은 전부 보여 준다
+  assert.ok(skill.features.find((f) => f.name === '분해·조립').aka.includes('펼쳐 배치'));
+
+  fs.mkdirSync(path.join(dir, 'screen'));
+  fs.writeFileSync(path.join(dir, 'screen', 'screen.js'), 'ott.setExploded(true);');
+  const own = read();
+  assert.equal(own.screen.from, 'project');
+  const on = Object.fromEntries(own.features.map((f) => [f.name, f.onScreen]));
+  assert.equal(on['분해·조립'], true);
+  assert.equal(on['마감 선택'], false);
+  assert.equal(on['돌려 보기'], 'always');
+});
+
+test('이미 있는 기능 목록은 ott 객체의 동작을 빠짐없이 담는다', async () => {
+  const { FEATURES } = await import(pathToFileURL(path.join(skillSrc, 'scripts', 'features.mjs')).href);
+  const viewer = fs.readFileSync(path.join(root, 'core', 'viewer.js'), 'utf8');
+  const body = /var api = \{([\s\S]*?)\r?\n    \};/.exec(viewer)[1];
+  const names = [...body.matchAll(/^      (\w+):/gm)].map((m) => m[1]);
+  // 사람이 지시하는 기능이 아니라 화면 코드의 연결용
+  const plumbing = ['contract', 'state', 'subscribe', 'commit', 'setInsets', 'three'];
+  const listed = FEATURES.flatMap((f) => f.api ?? []);
+  assert.deepEqual(names.filter((n) => !plumbing.includes(n) && !listed.includes(n)), []);
 });
